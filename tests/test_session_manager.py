@@ -630,3 +630,48 @@ def test_cross_instrument_signal_scaling(dummy_settings, mock_kite, mock_notifie
     assert scaled.atr == pytest.approx(100.0)
     assert scaled.trail_sl == pytest.approx(12700.0)
 
+
+def test_run_weekend_standby_notifies_once_per_day(dummy_settings, mock_kite, mock_notifier):
+    """Weekend standby should notify Discord at most once per weekend day, not every 60s."""
+    sm = SessionManager(settings=dummy_settings, kite_client=mock_kite, notifier=mock_notifier)
+
+    sat_00 = datetime(2026, 11, 28, 0, 0, 2, tzinfo=IST)
+    sat_01 = datetime(2026, 11, 28, 0, 1, 2, tzinfo=IST)
+    sat_02 = datetime(2026, 11, 28, 0, 2, 2, tzinfo=IST)
+    sun_00 = datetime(2026, 11, 29, 0, 0, 2, tzinfo=IST)
+    sun_01 = datetime(2026, 11, 29, 0, 1, 2, tzinfo=IST)
+    mon_open = datetime(2026, 11, 30, 9, 1, 0, tzinfo=IST)
+
+    def stop_on_active():
+        sm._running = False
+
+    with patch("src.session_manager.datetime") as mock_dt, \
+         patch.object(sm, "_ensure_authenticated_kite"), \
+         patch.object(sm._contract_selector, "get_active_contract", return_value=("GOLDPETAL26DECFUT", 148129543)), \
+         patch.object(sm._contract_selector, "get_contract_expiry", return_value=None), \
+         patch.object(sm._state_mgr, "load", return_value=None), \
+         patch.object(sm._state_mgr, "reconcile"), \
+         patch.object(sm, "_preseed_historical_candles"), \
+         patch.object(sm, "_standby_sleep"), \
+         patch.object(sm, "_run_active_session", side_effect=stop_on_active):
+
+        mock_dt.now.side_effect = [
+            sat_00,  # SessionManager.__init__ / run loop start: wait, __init__ already ran; run() calls datetime.now:
+            sat_01,
+            sat_02,
+            sun_00,
+            sun_01,
+            mon_open,
+        ]
+        sm.run()
+
+        weekend_msgs = [
+            call.args[0]
+            for call in mock_notifier.info.call_args_list
+            if "Weekend Standby" in call.args[0]
+        ]
+        assert len(weekend_msgs) == 2
+        assert "Saturday" in weekend_msgs[0]
+        assert "Sunday" in weekend_msgs[1]
+
+

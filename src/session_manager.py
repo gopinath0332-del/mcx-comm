@@ -204,6 +204,8 @@ class SessionManager:
 
         # 4. Main session lifecycle loop
         needs_reauth = False
+        weekend_notified_date: date | None = None
+        off_hours_logged = False
         while self._running:
             now_ist = datetime.now(tz=IST)
 
@@ -213,25 +215,32 @@ class SessionManager:
                 break
 
             if _is_weekend(now_ist):
-                day_name = now_ist.strftime("%A")
-                logger.info("⏸️ %s (Weekend) — MCX closed. Entering standby.", day_name)
-                self._notifier.info(
-                    f"⏸️ **MCX Gold Engine — Weekend Standby**\n"
-                    f"• Today is **{day_name}** — MCX is closed.\n"
-                    f"• Engine is sleeping, will auto-resume on Monday 09:00 IST."
-                )
+                if weekend_notified_date != now_ist.date():
+                    day_name = now_ist.strftime("%A")
+                    logger.info("⏸️ %s (Weekend) — MCX closed. Entering standby.", day_name)
+                    self._notifier.info(
+                        f"⏸️ **MCX Gold Engine — Weekend Standby**\n"
+                        f"• Today is **{day_name}** — MCX is closed.\n"
+                        f"• Engine is sleeping, will auto-resume on Monday 09:00 IST."
+                    )
+                    weekend_notified_date = now_ist.date()
                 needs_reauth = True
                 self._standby_sleep()
                 continue
 
             if not _is_market_hours(now_ist, self._s.market_open_hhmm, self._s.market_close_hhmm):
-                logger.info(
-                    "⏸️ Outside MCX hours (%s IST). Entering standby.",
-                    now_ist.strftime("%H:%M"),
-                )
+                if not off_hours_logged:
+                    logger.info(
+                        "⏸️ Outside MCX hours (%s IST). Entering standby.",
+                        now_ist.strftime("%H:%M"),
+                    )
+                    off_hours_logged = True
                 needs_reauth = True
                 self._standby_sleep()
                 continue
+
+            off_hours_logged = False
+            weekend_notified_date = None
 
             # Re-validate / reload Kite token when waking from standby or on a new day
             if needs_reauth or self._session_date != now_ist.date():
