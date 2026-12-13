@@ -25,6 +25,7 @@ from typing import Any
 
 from kiteconnect import KiteConnect
 from src.logger import get_trade_logger
+from src.formatting import rs
 
 logger = logging.getLogger(__name__)
 trade_logger = get_trade_logger()
@@ -564,25 +565,25 @@ class OrderManager:
 
         if final_lots <= 0:
             msg = (
-                f"🚨 **Margin Pre-Flight Rejection**: Available cash ₹{avail_cash:,.2f} is insufficient "
-                f"for 1 lot of {symbol} (est. ₹{margin_per_lot:,.2f}/lot required). "
+                f"🚨 **Margin Pre-Flight Rejection**: Available cash {rs(avail_cash, 2)} is insufficient "
+                f"for 1 lot of {symbol} (est. {rs(margin_per_lot, 2)}/lot required). "
                 f"Order was aborted to prevent broker rejection."
             )
             logger.error(msg)
             self._notifier.error(msg)
-            return 0, f"{base_desc} | ⚠️ Aborted: Insufficient margin (Avail: ₹{avail_cash:,.0f})"
+            return 0, f"{base_desc} | ⚠️ Aborted: Insufficient margin (Avail: {rs(avail_cash, 0)})"
 
         if final_lots < risk_lots:
             sizing_desc = (
                 f"{base_desc}\n"
-                f"⚠️ *Margin Capped:* Risk called for {risk_lots} lots, but available cash ₹{avail_cash:,.0f} "
-                f"(₹{margin_per_lot:,.0f}/lot) capped position to **{final_lots} lot(s)**."
+                f"⚠️ *Margin Capped:* Risk called for {risk_lots} lots, but available cash {rs(avail_cash, 0)} "
+                f"({rs(margin_per_lot, 0)}/lot) capped position to **{final_lots} lot(s)**."
             )
             logger.warning(
                 "Margin cap applied for %s: Risk lots=%d capped to %d lots (Avail cash: ₹%.2f, Margin/lot: ₹%.2f)",
                 symbol, risk_lots, final_lots, avail_cash, margin_per_lot,
             )
         else:
-            sizing_desc = f"{base_desc} (Margin Verified: ₹{avail_cash:,.0f} available)"
+            sizing_desc = f"{base_desc} (Margin Verified: {rs(avail_cash, 0)} available)"
 
         return final_lots, sizing_desc

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+from src.formatting import rs
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +137,7 @@ class LotSizer:
         risk_amount   = self.capital * (self.base_risk_pct / 100.0)
         stop_distance = atr * self.atr_size_multiplier * self.lot_multiplier
         return (
-            f"Capital ₹{self.capital:,.0f} | Risk {self.base_risk_pct}% (₹{risk_amount:,.0f}) | "
+            f"Capital {rs(self.capital, 0)} | Risk {self.base_risk_pct}% ({rs(risk_amount, 0)}) | "
             f"ATR ₹{atr:.2f} × {self.atr_size_multiplier} × {self.lot_multiplier} = "
             f"₹{stop_distance:.2f}/lot → **{lots} lot(s)**"
         )

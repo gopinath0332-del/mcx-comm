@@ -18,6 +18,7 @@ import pandas as pd
 from config.settings import get_settings
 from src.candle_builder import HeikinAshiConverter, stitch_back_adjusted_candles
 from src.contract_selector import ContractSelector
+from src.formatting import rs
 from src.indicators import apply_all
 from src.kite_auth import build_authenticated_kite
 from src.lot_sizer import LotSizer
@@ -35,7 +36,7 @@ def main():
     settings = get_settings()
     print("=" * 60)
     print(f"MCX Gold Strategy Back-scanner: {settings.strategy_name}")
-    print(f"Capital: ₹{settings.capital:,.0f} | Risk: {settings.base_risk_pct}%")
+    print(f"Capital: {rs(settings.capital, 0)} | Risk: {settings.base_risk_pct}%")
     print("=" * 60)
 
     # 1. Connect to Kite

@@ -44,6 +44,7 @@ from src.candle_builder import (
 )
 from src.contract_selector import ContractSelector
 from src.discord_notifier import DiscordNotifier
+from src.formatting import rs
 from src.indicators import apply_all
 from src.lot_sizer import LotSizer
 from src.order_manager import OrderManager
@@ -972,7 +973,7 @@ class SessionManager:
                         atr=0.0,
                     )
                     self._notifier.warning(
-                        f"🚨 **MCX Tender Guard Triggered**: Force exited `{open_sym}` at ₹{exit_price:,.2f} "
+                        f"🚨 **MCX Tender Guard Triggered**: Force exited `{open_sym}` at {rs(exit_price, 2)} "
                         f"({days_left} days left to expiry, threshold: {cutoff_days} days). Rolling over contract."
                     )
                     self._rollover_active_contract()

@@ -31,6 +31,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from src.state_manager import PositionState, StateManager
+from src.formatting import rs
 
 try:
     import zoneinfo
@@ -67,9 +68,9 @@ def main() -> None:
             print(f"  Symbol:          {state.symbol}")
             print(f"  Position:        {state.position}")
             print(f"  Quantity:        {state.qty}")
-            print(f"  Entry Price:     ₹{state.entry_price:,.2f}")
-            print(f"  Long Trail:      {f'₹{state.long_trail:,.2f}' if state.long_trail else 'None'}")
-            print(f"  Short Trail:     {f'₹{state.short_trail:,.2f}' if state.short_trail else 'None'}")
+            print(f"  Entry Price:     {rs(state.entry_price, 2)}")
+            print(f"  Long Trail:      {rs(state.long_trail, 2) if state.long_trail else 'None'}")
+            print(f"  Short Trail:     {rs(state.short_trail, 2) if state.short_trail else 'None'}")
             print(f"  Entry Timestamp: {state.entry_timestamp}")
             print(f"  Entry Bar:       {state.entry_bar}")
             print("=" * 50)
@@ -98,7 +99,7 @@ def main() -> None:
             entry_bar=0,
         )
         mgr.save(new_state)
-        print(f"State saved successfully for {args.symbol} ({args.position} x {args.qty} @ ₹{args.entry_price:,.2f})")
+        print(f"State saved successfully for {args.symbol} ({args.position} x {args.qty} @ {rs(args.entry_price, 2)})")
 
 
 if __name__ == "__main__":

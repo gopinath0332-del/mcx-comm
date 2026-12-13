@@ -31,6 +31,7 @@ except Exception:
     IST = pytz.timezone("Asia/Kolkata")
 
 import requests
+from src.formatting import rs
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ class DiscordNotifier:
         order_id: str,
         live: bool,
     ) -> None:
-        pnl_str = f"₹{pnl_est:+,.2f}" if pnl_est != 0 else "Estimating…"
+        pnl_str = rs(pnl_est, 2, sign=True) if pnl_est != 0 else "Estimating…"
         color   = _COLOR["exit_win"] if pnl_est >= 0 else _COLOR["exit_loss"]
         emoji   = "✅" if pnl_est >= 0 else "🔴"
         label   = "EXIT BUY" if position == "LONG" else "EXIT SELL"
@@ -183,8 +184,8 @@ class DiscordNotifier:
     ) -> None:
         fields = [
             ("Contract",       contract,                           False),
-            ("Capital",        f"₹{capital:,.0f}",                True),
-            ("Margin (Avail)", f"₹{available_cash:,.2f}" if available_cash else "N/A", True),
+            ("Capital",        rs(capital, 0),                True),
+            ("Margin (Avail)", rs(available_cash, 2) if available_cash else "N/A", True),
             ("Interval",       f"{candle_interval}H Heikin-Ashi",  True),
             ("Entry Cutoff",   f"{entry_cutoff} IST",              True),
             ("EOD Exit",       f"{eod_exit} IST" if eod_exit and eod_exit != "Disabled" else "Disabled (Swing)", True),
@@ -218,7 +219,7 @@ class DiscordNotifier:
         )
         fields = [
             ("Contract",        contract,                   True),
-            ("LTP",             f"₹{ltp:,.2f}" if ltp else "N/A", True),
+            ("LTP",             rs(ltp, 2) if ltp else "N/A", True),
             ("Position",        pos_str,                    True),
             ("Candles Checked", f"{candles_evaluated} 1H candles", True),
             ("Engine Uptime",   uptime,                     True),
