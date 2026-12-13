@@ -11,3 +11,4 @@ data/state.json
 data/live_trades.csv
 logs/
 *.log
+data/backtest/
