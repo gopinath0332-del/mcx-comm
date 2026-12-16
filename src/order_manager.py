@@ -76,7 +76,6 @@ class OrderManager:
 
         # Active position tracking
         self._symbol: str | None   = None
-        self._instrument_token: int = 0
         self._position: str | None = None   # "LONG" | "SHORT" | None
         self._qty: int             = 0
         self._entry_price: float   = 0.0
@@ -118,17 +117,28 @@ class OrderManager:
     # Entry handlers
     # ------------------------------------------------------------------
 
-    def handle_buy(
+    def handle_buy(self, symbol: str, instrument_token: int, signal_result, candle_time: datetime) -> None:
+        """Place a LONG entry order with margin pre-flight check."""
+        self._handle_entry("LONG", symbol, instrument_token, signal_result, candle_time)
+
+    def handle_sell(self, symbol: str, instrument_token: int, signal_result, candle_time: datetime) -> None:
+        """Place a SHORT entry order with margin pre-flight check."""
+        self._handle_entry("SHORT", symbol, instrument_token, signal_result, candle_time)
+
+    def _handle_entry(
         self,
+        position: str,
         symbol: str,
         instrument_token: int,
         signal_result,
         candle_time: datetime,
     ) -> None:
-        """Place a LONG entry order with margin pre-flight check."""
+        is_long = position == "LONG"
+        side = "BUY" if is_long else "SELL"
         if self._position is not None:
-            logger.error("LONG entry skipped: %s %s still open (unconfirmed exit).", self._position, self._symbol)
+            logger.error("%s entry skipped: %s %s still open (unconfirmed exit).", position, self._position, self._symbol)
             return
+        transaction_type = KiteConnect.TRANSACTION_TYPE_BUY if is_long else KiteConnect.TRANSACTION_TYPE_SELL
         atr = signal_result.atr
         entry_price = signal_result.entry_price
 
@@ -138,57 +148,53 @@ class OrderManager:
         # 2. Pre-flight margin verification: Final Lots = min(Risk Lots, Affordable Margin Lots)
         final_lots, sizing_desc = self._apply_margin_preflight(
             symbol=symbol,
-            transaction_type=KiteConnect.TRANSACTION_TYPE_BUY,
+            transaction_type=transaction_type,
             risk_lots=risk_lots,
             entry_price=entry_price,
             atr=atr,
         )
         if final_lots <= 0:
-            logger.warning("BUY order aborted: 0 affordable lots based on available margin.")
+            logger.warning("%s order aborted: 0 affordable lots based on available margin.", side)
             return
 
-        order_id = self._place_order(
-            symbol=symbol,
-            transaction_type=KiteConnect.TRANSACTION_TYPE_BUY,
-            qty=final_lots,
-        )
+        order_id = self._place_order(symbol=symbol, transaction_type=transaction_type, qty=final_lots)
         if order_id == "FAILED":
             return
 
         # 3. Poll order history for actual execution price (slippage tracking)
-        fill_price, status = self._fetch_executed_price(
-            order_id=order_id,
-            fallback_price=entry_price,
-        )
-        if status.startswith("REJECTED") or status.startswith("CANCELLED") or fill_price <= 0:
-            logger.error("BUY order %s rejected/cancelled on exchange: %s", order_id, status)
-            self._notifier.error(f"❌ BUY Order {order_id} ({symbol}) was {status}")
+        fill_price, status = self._fetch_executed_price(order_id=order_id, fallback_price=entry_price)
+        if status.startswith(("REJECTED", "CANCELLED")) or fill_price <= 0:
+            logger.error("%s order %s rejected/cancelled on exchange: %s", side, order_id, status)
+            self._notifier.error(f"❌ {side} Order {order_id} ({symbol}) was {status}")
             return
 
-        slippage = fill_price - entry_price
-        slippage_str = f" | Slippage: ₹{slippage:+.2f} ({(slippage/entry_price)*100:+.2f}%)" if entry_price > 0 and self._s.live_order_placement else ""
+        # Positive slippage = worse fill than the signal price
+        slippage = (fill_price - entry_price) if is_long else (entry_price - fill_price)
+        slippage_str = (
+            f" | Slippage: {rs(slippage, 2, sign=True)} ({(slippage / entry_price) * 100:+.2f}%)"
+            if entry_price > 0 and self._s.live_order_placement else ""
+        )
 
-        self._symbol           = symbol
-        self._instrument_token = instrument_token
-        self._position         = "LONG"
-        self._qty              = final_lots
-        self._entry_price      = fill_price
+        self._symbol      = symbol
+        self._position    = position
+        self._qty         = final_lots
+        self._entry_price = fill_price
 
         # Persist state with real execution price
         from src.state_manager import PositionState
         self._state.save(PositionState(
-            position="LONG",
+            position=position,
             symbol=symbol,
             instrument_token=instrument_token,
             entry_price=fill_price,
             qty=final_lots,
-            long_trail=signal_result.trail_sl,
-            short_trail=None,
+            long_trail=signal_result.trail_sl if is_long else None,
+            short_trail=None if is_long else signal_result.trail_sl,
             entry_timestamp=candle_time.isoformat(),
         ))
 
-        # Notify Discord
-        self._notifier.buy_entry(
+        notify = self._notifier.buy_entry if is_long else self._notifier.sell_entry
+        notify(
             symbol=symbol,
             entry_price=fill_price,
             qty=final_lots,
@@ -200,104 +206,15 @@ class OrderManager:
             live=self._s.live_order_placement,
         )
         logger.info(
-            "BUY ORDER: %s qty=%d fill=%.2f (signal=%.2f) trail=%.2f order_id=%s live=%s",
-            symbol, final_lots, fill_price, entry_price,
-            signal_result.trail_sl or 0, order_id, self._s.live_order_placement,
+            "%s ORDER: %s qty=%d fill=%s (signal=%s) trail=%s order_id=%s live=%s",
+            side, symbol, final_lots, rs(fill_price, 2), rs(entry_price, 2),
+            rs(signal_result.trail_sl or 0, 2), order_id, self._s.live_order_placement,
         )
         trade_logger.info(
-            "🟢 BUY ENTRY | %s | Qty: %d | Fill Price: ₹%.2f (Signal: ₹%.2f) | Trail SL: ₹%.2f | ATR: ₹%.2f | Order ID: %s | Mode: %s",
-            symbol, final_lots, fill_price, entry_price,
-            signal_result.trail_sl or 0, atr, order_id, "LIVE" if self._s.live_order_placement else "PAPER",
-        )
-
-    def handle_sell(
-        self,
-        symbol: str,
-        instrument_token: int,
-        signal_result,
-        candle_time: datetime,
-    ) -> None:
-        """Place a SHORT entry order with margin pre-flight check."""
-        if self._position is not None:
-            logger.error("SHORT entry skipped: %s %s still open (unconfirmed exit).", self._position, self._symbol)
-            return
-        atr = signal_result.atr
-        entry_price = signal_result.entry_price
-
-        # 1. Calculate risk-driven lots
-        risk_lots = self._sizer.calculate(atr)
-
-        # 2. Pre-flight margin verification: Final Lots = min(Risk Lots, Affordable Margin Lots)
-        final_lots, sizing_desc = self._apply_margin_preflight(
-            symbol=symbol,
-            transaction_type=KiteConnect.TRANSACTION_TYPE_SELL,
-            risk_lots=risk_lots,
-            entry_price=entry_price,
-            atr=atr,
-        )
-        if final_lots <= 0:
-            logger.warning("SELL order aborted: 0 affordable lots based on available margin.")
-            return
-
-        order_id = self._place_order(
-            symbol=symbol,
-            transaction_type=KiteConnect.TRANSACTION_TYPE_SELL,
-            qty=final_lots,
-        )
-        if order_id == "FAILED":
-            return
-
-        # 3. Poll order history for actual execution price (slippage tracking)
-        fill_price, status = self._fetch_executed_price(
-            order_id=order_id,
-            fallback_price=entry_price,
-        )
-        if status.startswith("REJECTED") or status.startswith("CANCELLED") or fill_price <= 0:
-            logger.error("SELL order %s rejected/cancelled on exchange: %s", order_id, status)
-            self._notifier.error(f"❌ SELL Order {order_id} ({symbol}) was {status}")
-            return
-
-        slippage = entry_price - fill_price
-        slippage_str = f" | Slippage: ₹{slippage:+.2f} ({(slippage/entry_price)*100:+.2f}%)" if entry_price > 0 and self._s.live_order_placement else ""
-
-        self._symbol           = symbol
-        self._instrument_token = instrument_token
-        self._position         = "SHORT"
-        self._qty              = final_lots
-        self._entry_price      = fill_price
-
-        from src.state_manager import PositionState
-        self._state.save(PositionState(
-            position="SHORT",
-            symbol=symbol,
-            instrument_token=instrument_token,
-            entry_price=fill_price,
-            qty=final_lots,
-            long_trail=None,
-            short_trail=signal_result.trail_sl,
-            entry_timestamp=candle_time.isoformat(),
-        ))
-
-        self._notifier.sell_entry(
-            symbol=symbol,
-            entry_price=fill_price,
-            qty=final_lots,
-            atr=atr,
-            trail_sl=signal_result.trail_sl,
-            candle_time=candle_time,
-            sizing_desc=f"{sizing_desc}{slippage_str}",
-            order_id=order_id,
-            live=self._s.live_order_placement,
-        )
-        logger.info(
-            "SELL ORDER: %s qty=%d fill=%.2f (signal=%.2f) trail=%.2f order_id=%s live=%s",
-            symbol, final_lots, fill_price, entry_price,
-            signal_result.trail_sl or 0, order_id, self._s.live_order_placement,
-        )
-        trade_logger.info(
-            "🔴 SELL ENTRY | %s | Qty: %d | Fill Price: ₹%.2f (Signal: ₹%.2f) | Trail SL: ₹%.2f | ATR: ₹%.2f | Order ID: %s | Mode: %s",
-            symbol, final_lots, fill_price, entry_price,
-            signal_result.trail_sl or 0, atr, order_id, "LIVE" if self._s.live_order_placement else "PAPER",
+            "%s %s ENTRY | %s | Qty: %d | Fill Price: %s (Signal: %s) | Trail SL: %s | ATR: %s | Order ID: %s | Mode: %s",
+            "🟢" if is_long else "🔴", side, symbol, final_lots, rs(fill_price, 2), rs(entry_price, 2),
+            rs(signal_result.trail_sl or 0, 2), rs(atr, 2), order_id,
+            "LIVE" if self._s.live_order_placement else "PAPER",
         )
 
     # ------------------------------------------------------------------
@@ -391,10 +308,10 @@ class OrderManager:
             realized_pnl, signal_result.exit_reason,
         )
         trade_logger.info(
-            "🛑 %s | %s | Qty: %d | Exit Price: ₹%.2f | Entry Price: ₹%.2f | Realized P&L: ₹%+.2f | Reason: %s | Order ID: %s",
+            "🛑 %s | %s | Qty: %d | Exit Price: %s | Entry Price: %s | Realized P&L: %s | Reason: %s | Order ID: %s",
             "EXIT_BUY" if is_long else "EXIT_SELL",
-            self._symbol, self._qty, real_exit_price, self._entry_price,
-            realized_pnl, signal_result.exit_reason, order_id,
+            self._symbol, self._qty, rs(real_exit_price, 2), rs(self._entry_price, 2),
+            rs(realized_pnl, 2, sign=True), signal_result.exit_reason, order_id,
         )
 
         self._clear_position()
@@ -490,8 +407,8 @@ class OrderManager:
                         avg_price = float(latest.get("average_price", 0.0))
                         if avg_price > 0:
                             logger.info(
-                                "Order %s executed on exchange @ ₹%.2f (attempt %d)",
-                                order_id, avg_price, attempt + 1,
+                                "Order %s executed on exchange @ %s (attempt %d)",
+                                order_id, rs(avg_price, 2), attempt + 1,
                             )
                             return avg_price, "COMPLETE"
 
@@ -506,8 +423,8 @@ class OrderManager:
             _time.sleep(delay_seconds)
 
         logger.warning(
-            "Order %s did not reach COMPLETE within timeout; using fallback price ₹%.2f",
-            order_id, fallback_price,
+            "Order %s did not reach COMPLETE within timeout; using fallback price %s",
+            order_id, rs(fallback_price, 2),
         )
         return fallback_price, "PENDING"
 
@@ -625,8 +542,8 @@ class OrderManager:
                 f"({rs(margin_per_lot, 0)}/lot) capped position to **{final_lots} lot(s)**."
             )
             logger.warning(
-                "Margin cap applied for %s: Risk lots=%d capped to %d lots (Avail cash: ₹%.2f, Margin/lot: ₹%.2f)",
-                symbol, risk_lots, final_lots, avail_cash, margin_per_lot,
+                "Margin cap applied for %s: Risk lots=%d capped to %d lots (Avail cash: %s, Margin/lot: %s)",
+                symbol, risk_lots, final_lots, rs(avail_cash, 2), rs(margin_per_lot, 2),
             )
         else:
             sizing_desc = f"{base_desc} (Margin Verified: {rs(avail_cash, 0)} available)"

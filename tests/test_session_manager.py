@@ -43,9 +43,7 @@ def dummy_settings():
             "exit_channel": 10,
             "ema_length": 200,
             "atr_period": 20,
-            "atr_tp_multiplier": 4.0,
             "atr_trail_multiplier": 2.0,
-            "enable_partial_tp": False,
             "min_long_days": 0,
             "skip_opening_enabled": True,
             "bars_to_skip": 2,
@@ -56,7 +54,6 @@ def dummy_settings():
             "eod_exit": "23:25",
             "enforce_market_hours": True,
             "warmup_candles": 50,
-            "use_atr_sizing": True,
             "log_level": "INFO",
         }
         with patch.dict(
@@ -720,3 +717,25 @@ def test_replay_warmup_signals_live_mode_does_not_claim_position(
     assert sm._signal_engine.position == "LONG"  # strategy did go long during replay
     assert sm._order_mgr.open_symbol is None
     assert state_mgr.load() is None
+
+
+@pytest.mark.parametrize("recon", [
+    {"status": "untracked_broker_position", "symbols": ["GOLDPETAL26DECFUT"], "restored": False},
+    {"status": "broker_unknown", "restored": False},
+    {"status": "restored_unverified", "restored": True, "symbol": "GOLDPETAL26DECFUT", "position": "LONG"},
+])
+def test_run_alerts_on_untracked_or_unverified_reconcile(dummy_settings, mock_kite, mock_notifier, recon):
+    sm = SessionManager(settings=dummy_settings, kite_client=mock_kite, notifier=mock_notifier)
+
+    def stop(*a, **k):
+        sm._running = False
+
+    with patch.object(sm, "_ensure_authenticated_kite"), \
+         patch.object(sm._contract_selector, "get_active_contract", return_value=("GOLDPETAL26DECFUT", 1)), \
+         patch.object(sm._contract_selector, "get_contract_expiry", return_value=None), \
+         patch.object(sm._state_mgr, "load", return_value=None), \
+         patch.object(sm._state_mgr, "reconcile", return_value=recon), \
+         patch.object(sm, "_preseed_historical_candles", side_effect=stop):
+        sm.run()
+
+    mock_notifier.error.assert_called_once()

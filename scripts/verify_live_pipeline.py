@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.settings import get_settings
 from src.contract_selector import ContractSelector
+from src.formatting import rs
 from src.kite_auth import build_authenticated_kite
 from src.session_manager import SessionManager
 
@@ -118,9 +119,9 @@ def main() -> None:
         last_row = df.iloc[-1]
 
         sig = sm._signal_engine.evaluate(last_row, last_row["timestamp"])
-        print(f"   ✅ Heikin-Ashi Close: ₹{last_row['ha_close']:.2f}")
-        print(f"   ✅ Donchian Channels : Upper(20)=₹{last_row['upper']:.2f} | Lower(10)=₹{last_row['lower']:.2f}")
-        print(f"   ✅ Trend & Volatility: EMA(200)=₹{last_row['ema_trend']:.2f} | ATR(20)=₹{last_row['atr']:.2f}")
+        print(f"   ✅ Heikin-Ashi Close: {rs(last_row['ha_close'], 2)}")
+        print(f"   ✅ Donchian Channels : Upper(20)={rs(last_row['upper'], 2)} | Lower(10)={rs(last_row['lower'], 2)}")
+        print(f"   ✅ Trend & Volatility: EMA(200)={rs(last_row['ema_trend'], 2)} | ATR(20)={rs(last_row['atr'], 2)}")
         print(f"   ✅ Signal Engine Eval: Action={sig.action} | Reason={sig.exit_reason or 'None'}")
     except Exception as exc:
         print(f"   ❌ Indicator/Signal evaluation failed: {exc}")

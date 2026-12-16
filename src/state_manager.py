@@ -209,7 +209,7 @@ class StateManager:
             entry_price=saved.entry_price,
         )
         return {
-            "status": "restored",
+            "status": "restored" if broker_positions is not None else "restored_unverified",
             "restored": True,
             "symbol": saved.symbol,
             "position": saved.position,

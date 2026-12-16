@@ -38,7 +38,6 @@ except Exception:
 
 from config.settings import Settings
 from src.candle_builder import (
-    Candle,
     HeikinAshiConverter,
     stitch_back_adjusted_candles,
 )
@@ -193,12 +192,25 @@ class SessionManager:
         )
 
         # 2. Reconcile state with broker
-        self._state_mgr.reconcile(
+        recon = self._state_mgr.reconcile(
             kite=self._kite,
             signal_engine=self._signal_engine,
             order_manager=self._order_mgr,
             live_mode=self._s.live_order_placement,
         )
+        recon_alerts = {
+            "untracked_broker_position": (
+                f"🚨 **Untracked broker position(s)**: {recon.get('symbols')} are open in Kite but the engine "
+                f"has no saved state for them. They will NOT be managed. Close or sync them manually."
+            ),
+            "broker_unknown": "⚠️ Startup: could not read broker positions from Kite. Check Kite for open positions.",
+            "restored_unverified": (
+                f"⚠️ Startup: could not read broker positions; restored saved {recon.get('position')} "
+                f"{recon.get('symbol')} without broker confirmation. Check Kite."
+            ),
+        }
+        if recon.get("status") in recon_alerts:
+            self._notifier.error(recon_alerts[recon["status"]])
 
         # 3. Pre-seed historical candles (warm up indicators)
         self._preseed_historical_candles()
@@ -524,26 +536,18 @@ class SessionManager:
     # Candle Processing Pipeline
     # ------------------------------------------------------------------
 
-    def _process_closed_candle(self, candle: dict | Candle) -> None:
+    def _process_closed_candle(self, candle: dict) -> None:
         """
         Called each time a 1H candle closes.
         Runs HA conversion, indicators, and signal evaluation.
         """
         try:
-            if isinstance(candle, dict):
-                c_open = candle["open"]
-                c_high = candle["high"]
-                c_low = candle["low"]
-                c_close = candle["close"]
-                c_vol = candle["volume"]
-                c_ts = candle["timestamp"]
-            else:
-                c_open = candle.open
-                c_high = candle.high
-                c_low = candle.low
-                c_close = candle.close
-                c_vol = candle.volume
-                c_ts = candle.timestamp
+            c_open = candle["open"]
+            c_high = candle["high"]
+            c_low = candle["low"]
+            c_close = candle["close"]
+            c_vol = candle["volume"]
+            c_ts = candle["timestamp"]
 
             ist_ts = c_ts.astimezone(IST) if hasattr(c_ts, "tzinfo") and c_ts.tzinfo else c_ts
             c_date = ist_ts.date()
@@ -588,10 +592,10 @@ class SessionManager:
                 return
 
             logger.info(
-                "📊 Candle %s | HA_C=₹%.2f (Raw C=₹%.2f) | Upper=₹%.2f | Lower=₹%.2f | EMA(200)=₹%.2f | ATR=₹%.2f | Pos=%s",
+                "📊 Candle %s | HA_C=%s (Raw C=%s) | Upper=%s | Lower=%s | EMA(%d)=%s | ATR=%s | Pos=%s",
                 ist_ts.strftime("%Y-%m-%d %H:%M"),
-                last["ha_close"], last["close"], last["upper"], last["lower"],
-                last["ema_trend"], last["atr"],
+                rs(last["ha_close"], 2), rs(last["close"], 2), rs(last["upper"], 2), rs(last["lower"], 2),
+                self._s.ema_length, rs(last["ema_trend"], 2), rs(last["atr"], 2),
                 self._signal_engine.position or "FLAT",
             )
 
@@ -924,9 +928,9 @@ class SessionManager:
                 )
                 logger.info(
                     "🔄 Warmup trade replay: Reconstructed active %s position for %s "
-                    "(entry=₹%.2f, qty=%d, trail=₹%s). Restored into state.",
-                    active_pos, self._active_symbol, entry_price, qty,
-                    f"{trail_sl:.2f}" if trail_sl is not None else "None",
+                    "(entry=%s, qty=%d, trail=%s). Restored into state.",
+                    active_pos, self._active_symbol, rs(entry_price, 2), qty,
+                    rs(trail_sl, 2) if trail_sl is not None else "None",
                 )
             else:
                 logger.info("Warmup trade replay: Strategy position is currently FLAT.")

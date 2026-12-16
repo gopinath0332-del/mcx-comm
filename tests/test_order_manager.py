@@ -40,9 +40,7 @@ def mock_settings():
             "exit_channel": 10,
             "ema_length": 200,
             "atr_period": 20,
-            "atr_tp_multiplier": 4.0,
             "atr_trail_multiplier": 2.0,
-            "enable_partial_tp": False,
             "min_long_days": 0,
             "skip_opening_enabled": True,
             "bars_to_skip": 2,
@@ -53,7 +51,6 @@ def mock_settings():
             "eod_exit": "23:25",
             "enforce_market_hours": True,
             "warmup_candles": 50,
-            "use_atr_sizing": True,
             "log_level": "INFO",
         }
         with patch.dict(

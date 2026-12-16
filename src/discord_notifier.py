@@ -85,14 +85,12 @@ class DiscordNotifier:
         order_id: str,
         live: bool,
     ) -> None:
-        tp_level = entry_price + atr * 4.0  # ATR TP Multiplier = 4.0
         fields = [
             ("Contract",    symbol,              True),
-            ("Entry Price", f"₹{entry_price:.2f}", True),
+            ("Entry Price", rs(entry_price, 2), True),
             ("Qty (Lots)",  str(qty),            True),
-            ("ATR (1H)",    f"₹{atr:.2f}",       True),
-            ("Trailing SL", f"₹{trail_sl:.2f}" if trail_sl else "—", True),
-            ("TP Level",    f"₹{tp_level:.2f}",  True),
+            ("ATR (1H)",    rs(atr, 2), True),
+            ("Trailing SL", rs(trail_sl, 2) if trail_sl else "—", True),
             ("Candle Time", candle_time.strftime("%d %b %Y %H:%M IST"), False),
             ("Sizing",      sizing_desc,          False),
             ("Order ID",    order_id,             False),
@@ -116,14 +114,12 @@ class DiscordNotifier:
         order_id: str,
         live: bool,
     ) -> None:
-        tp_level = entry_price - atr * 4.0
         fields = [
             ("Contract",    symbol,              True),
-            ("Entry Price", f"₹{entry_price:.2f}", True),
+            ("Entry Price", rs(entry_price, 2), True),
             ("Qty (Lots)",  str(qty),            True),
-            ("ATR (1H)",    f"₹{atr:.2f}",       True),
-            ("Trailing SL", f"₹{trail_sl:.2f}" if trail_sl else "—", True),
-            ("TP Level",    f"₹{tp_level:.2f}",  True),
+            ("ATR (1H)",    rs(atr, 2), True),
+            ("Trailing SL", rs(trail_sl, 2) if trail_sl else "—", True),
             ("Candle Time", candle_time.strftime("%d %b %Y %H:%M IST"), False),
             ("Sizing",      sizing_desc,          False),
             ("Order ID",    order_id,             False),
@@ -155,8 +151,8 @@ class DiscordNotifier:
         pnl_label = "Realized P&L" if live else "Est. P&L"
         fields  = [
             ("Contract",    symbol,              True),
-            ("Exit Price",  f"₹{exit_price:.2f}" if exit_price > 0 else "Market", True),
-            ("Entry Price", f"₹{entry_price:.2f}", True),
+            ("Exit Price",  rs(exit_price, 2) if exit_price > 0 else "Market", True),
+            ("Entry Price", rs(entry_price, 2), True),
             ("Qty (Lots)",  str(qty),            True),
             ("Reason",      reason,              False),
             (pnl_label,     pnl_str,             True),

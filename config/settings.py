@@ -56,9 +56,7 @@ def _load_yaml_settings(yaml_path: str = SETTINGS_YML_PATH) -> dict:
     parsed["exit_channel"]       = int(ind.get("exit_channel", 10))
     parsed["ema_length"]         = int(ind.get("ema_length", 200))
     parsed["atr_period"]         = int(ind.get("atr_period", 20))
-    parsed["atr_tp_multiplier"]  = float(ind.get("atr_tp_multiplier", 4.0))
     parsed["atr_trail_multiplier"] = float(ind.get("atr_trail_multiplier", 2.0))
-    parsed["enable_partial_tp"]  = bool(ind.get("enable_partial_tp", False))
     parsed["min_long_days"]      = int(ind.get("min_long_days", 0))
 
     skip = doc.get("skip_opening_candles", {})
@@ -158,9 +156,7 @@ class Settings(BaseSettings):
     exit_channel: int = 10
     ema_length: int = 200
     atr_period: int = 20
-    atr_tp_multiplier: float = 4.0
     atr_trail_multiplier: float = 2.0
-    enable_partial_tp: bool = False
     min_long_days: int = 0
 
     # Skip opening candles

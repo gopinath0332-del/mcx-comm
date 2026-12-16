@@ -100,9 +100,9 @@ class LotSizer:
             lots = min(lots, self.max_lots)
 
         logger.info(
-            "LotSizer: Capital=₹%.0f | Risk=%.1f%% (₹%.0f) | ATR=%.2f | "
+            "LotSizer: Capital=%s | Risk=%.1f%% (%s) | ATR=%.2f | "
             "StopDist=%.2f | Lots=%d",
-            self.capital, self.base_risk_pct, risk_amount,
+            rs(self.capital), self.base_risk_pct, rs(risk_amount),
             atr, stop_distance, lots,
         )
         return lots
@@ -138,6 +138,6 @@ class LotSizer:
         stop_distance = atr * self.atr_size_multiplier * self.lot_multiplier
         return (
             f"Capital {rs(self.capital, 0)} | Risk {self.base_risk_pct}% ({rs(risk_amount, 0)}) | "
-            f"ATR ₹{atr:.2f} × {self.atr_size_multiplier} × {self.lot_multiplier} = "
-            f"₹{stop_distance:.2f}/lot → **{lots} lot(s)**"
+            f"ATR {rs(atr, 2)} × {self.atr_size_multiplier} × {self.lot_multiplier} = "
+            f"{rs(stop_distance, 2)}/lot → **{lots} lot(s)**"
         )

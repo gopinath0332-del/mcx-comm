@@ -219,7 +219,7 @@ def test_reconcile_live_broker_error_keeps_state(state_mgr, mock_signal_engine, 
 
     res = state_mgr.reconcile(mock_kite, mock_signal_engine, mock_order_manager, live_mode=True)
 
-    assert res["restored"] is True
+    assert res["status"] == "restored_unverified"
     assert state_mgr.load() is not None
     mock_order_manager.restore_state.assert_called_once()
 

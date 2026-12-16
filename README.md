@@ -14,8 +14,7 @@ Automated live trading engine for MCX Gold Futures (starting with **GOLDPETAL**)
 * **Trend Filter**: EMA(200) on Heikin-Ashi close
 * **Risk & Stops**:
   * Trailing SL: `2.0 × ATR(20)`
-  * Take Profit: `4.0 × ATR(20)`
-  * Partial TP: Disabled
+  * Take Profit: none (Pine partial TP is disabled)
   * Skip Opening Candles: First 2 candles of each session (09:00, 10:00) skipped
 * **Position Sizing**: ATR-based dynamic risk sizing
   $$\text{lots} = \left\lfloor \frac{\text{Capital} \times \text{Base Risk \%}}{\text{ATR} \times \text{ATR Multiplier} \times \text{Lot Multiplier}} \right\rfloor$$
@@ -54,7 +53,7 @@ mcx-comm/
 │   ├── settings.py             # Pydantic settings & token resolver
 │   └── settings.yml            # Strategy & trading parameter configuration
 ├── src/
-│   ├── candle_builder.py       # 1H tick accumulator & Heikin-Ashi converter
+│   ├── candle_builder.py       # Heikin-Ashi converter & B-ADJ contract stitching
 │   ├── contract_selector.py    # MCX futures contract selector (next-month / open)
 │   ├── discord_notifier.py     # Discord webhook embed alerts
 │   ├── indicators.py           # Donchian, EMA(200), ATR(20)

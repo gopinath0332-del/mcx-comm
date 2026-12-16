@@ -21,6 +21,7 @@ import os
 sys.path.insert(0, os.path.dirname(__file__))
 
 from config.settings import get_settings
+from src.formatting import rs
 from src.logger import setup_logging
 from src.session_manager import SessionManager
 
@@ -34,7 +35,7 @@ def main() -> None:
     logger.info("=" * 60)
     logger.info("MCX Gold Engine — %s", settings.strategy_name)
     logger.info("Mode: %s", "LIVE" if settings.live_order_placement else "PAPER")
-    logger.info("Capital: ₹%.0f | Risk: %.1f%%", settings.capital, settings.base_risk_pct)
+    logger.info("Capital: %s | Risk: %.1f%%", rs(settings.capital), settings.base_risk_pct)
     logger.info("Instrument: %s | Interval: %dH", settings.instrument_prefix, settings.candle_interval_minutes)
     logger.info("=" * 60)
 

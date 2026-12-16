@@ -161,11 +161,11 @@ def main():
         last_row = df.iloc[-1]
         print("\nLatest Bar Status:")
         print(f"  Time: {last_row['timestamp']}")
-        print(f"  HA Close: ₹{last_row['ha_close']:.2f} (Raw Close: ₹{last_row['close']:.2f})")
-        print(f"  Upper Channel: ₹{last_row['upper']:.2f}")
-        print(f"  Lower Channel: ₹{last_row['lower']:.2f}")
-        print(f"  EMA 200: ₹{last_row['ema_trend']:.2f}")
-        print(f"  ATR (20): ₹{last_row['atr']:.2f}")
+        print(f"  HA Close: {rs(last_row['ha_close'], 2)} (Raw Close: {rs(last_row['close'], 2)})")
+        print(f"  Upper Channel: {rs(last_row['upper'], 2)}")
+        print(f"  Lower Channel: {rs(last_row['lower'], 2)}")
+        print(f"  EMA 200: {rs(last_row['ema_trend'], 2)}")
+        print(f"  ATR (20): {rs(last_row['atr'], 2)}")
         print(f"  Current Position: {engine.position or 'FLAT'}")
         return
 
@@ -174,10 +174,10 @@ def main():
     for s in signals:
         time_str = s['time'].strftime('%Y-%m-%d %H:%M IST')
         if s['action'] in ('BUY', 'SELL'):
-            trail_str = f"Trail SL: ₹{s['trail_sl']:.2f}" if s['trail_sl'] else ""
-            print(f"[{time_str}] 👉 {s['action']} at HA C=₹{s['ha_close']:.2f} (Raw C=₹{s['raw_close']:.2f}) | {s['lots']} lots | ATR=₹{s['atr']:.2f} | {trail_str}")
+            trail_str = f"Trail SL: {rs(s['trail_sl'], 2)}" if s['trail_sl'] else ""
+            print(f"[{time_str}] 👉 {s['action']} at HA C={rs(s['ha_close'], 2)} (Raw C={rs(s['raw_close'], 2)}) | {s['lots']} lots | ATR={rs(s['atr'], 2)} | {trail_str}")
         else:
-            print(f"[{time_str}] 🛑 {s['action']} at HA C=₹{s['ha_close']:.2f} (Raw C=₹{s['raw_close']:.2f}) | Reason: {s['reason']}")
+            print(f"[{time_str}] 🛑 {s['action']} at HA C={rs(s['ha_close'], 2)} (Raw C={rs(s['raw_close'], 2)}) | Reason: {s['reason']}")
 
     # Print past 4 trades (paired entry/exit) for easy TradingView cross-check
     trades = []
@@ -208,12 +208,12 @@ def main():
         if t["exit_time"]:
             ext = t["exit_time"].strftime("%Y-%m-%d %H:%M IST")
             print(
-                f"{i}. {t['dir']:5s} | Entry: {ent} @ ₹{t['entry_price']:.2f} "
-                f"| Exit: {ext} @ ₹{t['exit_price']:.2f} ({t['reason']})"
+                f"{i}. {t['dir']:5s} | Entry: {ent} @ {rs(t['entry_price'], 2)} "
+                f"| Exit: {ext} @ {rs(t['exit_price'], 2)} ({t['reason']})"
             )
         else:
             print(
-                f"{i}. {t['dir']:5s} | Entry: {ent} @ ₹{t['entry_price']:.2f} | Exit: OPEN"
+                f"{i}. {t['dir']:5s} | Entry: {ent} @ {rs(t['entry_price'], 2)} | Exit: OPEN"
             )
 
     print("\n" + "=" * 60)
@@ -221,14 +221,14 @@ def main():
     print(f"🚨 LAST SIGNAL GENERATED:")
     print(f"  Action:      {last_sig['action']}")
     print(f"  Date & Time: {last_sig['time'].strftime('%Y-%m-%d %H:%M IST')}")
-    print(f"  HA Close:    ₹{last_sig['ha_close']:.2f}")
-    print(f"  Raw Close:   ₹{last_sig['raw_close']:.2f}")
-    print(f"  EMA(200):    ₹{last_sig['ema200']:.2f}")
-    print(f"  Upper:       ₹{last_sig['upper']:.2f} | Lower: ₹{last_sig['lower']:.2f}")
-    print(f"  ATR(20):     ₹{last_sig['atr']:.2f}")
+    print(f"  HA Close:    {rs(last_sig['ha_close'], 2)}")
+    print(f"  Raw Close:   {rs(last_sig['raw_close'], 2)}")
+    print(f"  EMA(200):    {rs(last_sig['ema200'], 2)}")
+    print(f"  Upper:       {rs(last_sig['upper'], 2)} | Lower: {rs(last_sig['lower'], 2)}")
+    print(f"  ATR(20):     {rs(last_sig['atr'], 2)}")
     if last_sig['action'] in ('BUY', 'SELL'):
         print(f"  Lots:        {last_sig['lots']}")
-        print(f"  Trail SL:    ₹{last_sig['trail_sl']:.2f}" if last_sig['trail_sl'] else "  Trail SL: N/A")
+        print(f"  Trail SL:    {rs(last_sig['trail_sl'], 2)}" if last_sig['trail_sl'] else "  Trail SL: N/A")
     else:
         print(f"  Exit Reason: {last_sig['reason']}")
     print(f"  Current State at end of data: {engine.position or 'FLAT'}")

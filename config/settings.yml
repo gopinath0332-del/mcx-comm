@@ -21,9 +21,7 @@ indicators:
   exit_channel: 10          # Donchian exit channel period (lowest low lookback)
   ema_length: 200           # EMA period for trend filter
   atr_period: 20            # ATR period (EMA of True Range)
-  atr_tp_multiplier: 4.0    # ATR multiplier for Take Profit level
   atr_trail_multiplier: 2.0 # ATR multiplier for Trailing Stop Loss
-  enable_partial_tp: false  # Partial TP disabled per user settings
   min_long_days: 0          # Minimum days long held before short entry allowed (0 = disabled)
 
 skip_opening_candles:
@@ -47,9 +45,6 @@ expiry_guard:
 heartbeat:
   enabled: true
   time: "14:00"                # Midday health ping (HH:MM IST) for daemon reassurance
-
-sizing:
-  use_atr_sizing: true      # ATR-based lot sizing from image.png formula
 
 logging:
   level: "INFO"

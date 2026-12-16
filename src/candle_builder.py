@@ -1,11 +1,8 @@
 """
 src/candle_builder.py
 =====================
-Accumulates live Kite ticks into 1-hour OHLCV candles, then converts the
-rolling buffer into Heikin-Ashi candles for strategy evaluation.
-
-Tick → 1H OHLCV
-  CandleBuilder.on_tick(ltp, vol, ts) → returns True when a 1H candle closes
+Converts the rolling 1H OHLCV buffer into Heikin-Ashi candles for strategy
+evaluation, and stitches back-adjusted (B-ADJ) continuous contract history.
 
 OHLCV DataFrame → Heikin-Ashi DataFrame
   HeikinAshiConverter.convert(df)
@@ -20,8 +17,7 @@ Heikin-Ashi formulas (match PineScript):
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -34,131 +30,6 @@ try:
 except Exception:
     import pytz
     IST = pytz.timezone("Asia/Kolkata")
-
-
-@dataclass
-class Candle:
-    """A single closed OHLCV candle."""
-    timestamp: datetime     # candle open time (IST)
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float
-
-
-class CandleBuilder:
-    """
-    Builds 1-hour OHLCV candles from individual price ticks.
-
-    Each tick updates the in-progress candle.  When the tick's timestamp
-    crosses into a new hour boundary, the previous candle is closed and
-    made available via `last_closed_candle`.
-
-    Parameters
-    ----------
-    interval_minutes : int
-        Candle width in minutes.  Should be 60 for the MCX gold strategy.
-    """
-
-    def __init__(self, interval_minutes: int = 60) -> None:
-        self._interval = timedelta(minutes=interval_minutes)
-        self._current_open_time: datetime | None = None
-        self._open: float = 0.0
-        self._high: float = 0.0
-        self._low: float = float("inf")
-        self._close: float = 0.0
-        self._volume: float = 0.0
-        self.last_closed_candle: Candle | None = None
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
-    def on_tick(self, ltp: float, vol: float, ts: datetime) -> bool:
-        """
-        Process one price tick.
-
-        Returns True when a new candle has just closed (and is available
-        in ``self.last_closed_candle``).  Returns False otherwise.
-
-        Parameters
-        ----------
-        ltp : float  Last traded price.
-        vol : float  Volume traded at this tick (cumulative or incremental).
-        ts  : datetime  Tick timestamp (any tz; will be converted to IST).
-        """
-        if ltp <= 0:
-            return False
-
-        # Normalise to IST
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-        ts_ist = ts.astimezone(IST)
-
-        # Compute candle-open time (floor to interval boundary)
-        candle_open = self._floor_to_interval(ts_ist)
-
-        # First tick ever
-        if self._current_open_time is None:
-            self._start_new_candle(candle_open, ltp, vol)
-            return False
-
-        # Still within the same candle period
-        if candle_open == self._current_open_time:
-            self._update_candle(ltp, vol)
-            return False
-
-        # New period — close the current candle
-        self.last_closed_candle = Candle(
-            timestamp=self._current_open_time,
-            open=self._open,
-            high=self._high,
-            low=self._low,
-            close=self._close,
-            volume=self._volume,
-        )
-        logger.debug(
-            "Candle closed: %s O=%.2f H=%.2f L=%.2f C=%.2f V=%.0f",
-            self._current_open_time.strftime("%Y-%m-%d %H:%M"),
-            self._open, self._high, self._low, self._close, self._volume,
-        )
-
-        # Start the new candle
-        self._start_new_candle(candle_open, ltp, vol)
-        return True
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
-
-    def _floor_to_interval(self, ts: datetime) -> datetime:
-        """Return ts floored down to the nearest interval boundary."""
-        total_minutes = ts.hour * 60 + ts.minute
-        interval_minutes = int(self._interval.total_seconds() // 60)
-        floored_minutes = (total_minutes // interval_minutes) * interval_minutes
-        return ts.replace(
-            hour=floored_minutes // 60,
-            minute=floored_minutes % 60,
-            second=0,
-            microsecond=0,
-        )
-
-    def _start_new_candle(self, open_time: datetime, ltp: float, vol: float) -> None:
-        self._current_open_time = open_time
-        self._open  = ltp
-        self._high  = ltp
-        self._low   = ltp
-        self._close = ltp
-        self._volume = vol
-
-    def _update_candle(self, ltp: float, vol: float) -> None:
-        if ltp > self._high:
-            self._high = ltp
-        if ltp < self._low:
-            self._low = ltp
-        self._close = ltp
-        self._volume += vol
 
 
 # ======================================================================

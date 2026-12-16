@@ -9,9 +9,8 @@ Gold Trend Filter — Strategy Rules (from gold-settings.png + gold.pine):
   Trade Mode       : Both (Long and Short)
   EMA Length       : 200 (trend filter on HA close)
   ATR Period       : 20 (EMA of True Range)
-  ATR TP Multiplier: 4.0  (take profit — NOT used for lot sizing)
   ATR Trail Mult   : 2.0  (trailing stop loss)
-  Partial TP       : DISABLED
+  Take profit      : none (Pine partial TP is disabled)
   Min Long Days    : 0  (no minimum hold before short)
   Skip Opening     : YES — skip first 2 candles of each MCX session
 
