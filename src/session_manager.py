@@ -871,7 +871,15 @@ class SessionManager:
                     last_entry_row = None
 
             active_pos = self._signal_engine.position
-            if active_pos is not None:
+            if active_pos is not None and self._s.live_order_placement:
+                # No order was placed for this replayed position, so the broker holds nothing:
+                # claiming it would make the next exit signal open a real naked position.
+                logger.warning(
+                    "Warmup replay: strategy is %s but no live position was opened; "
+                    "staying flat until the strategy exits and enters again.",
+                    active_pos,
+                )
+            elif active_pos is not None:
                 entry_price = (
                     last_entry_res.entry_price
                     if (last_entry_res and last_entry_res.entry_price > 0)
@@ -967,6 +975,9 @@ class SessionManager:
                         atr=0.0,
                     )
                     self._order_mgr.handle_exit(result, now_ist, exit_price=exit_price)
+                    if self._order_mgr.open_symbol is not None:
+                        # Exit failed: stay on this contract and retry on the next poll (after the normal sleep).
+                        return False
                     self._signal_engine.force_exit(
                         reason=f"Tender Expiry Guard ({days_left}d to expiry)",
                         candle_time=now_ist,

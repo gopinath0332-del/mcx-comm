@@ -126,6 +126,9 @@ class OrderManager:
         candle_time: datetime,
     ) -> None:
         """Place a LONG entry order with margin pre-flight check."""
+        if self._position is not None:
+            logger.error("LONG entry skipped: %s %s still open (unconfirmed exit).", self._position, self._symbol)
+            return
         atr = signal_result.atr
         entry_price = signal_result.entry_price
 
@@ -215,6 +218,9 @@ class OrderManager:
         candle_time: datetime,
     ) -> None:
         """Place a SHORT entry order with margin pre-flight check."""
+        if self._position is not None:
+            logger.error("SHORT entry skipped: %s %s still open (unconfirmed exit).", self._position, self._symbol)
+            return
         atr = signal_result.atr
         entry_price = signal_result.entry_price
 
@@ -314,6 +320,34 @@ class OrderManager:
             else KiteConnect.TRANSACTION_TYPE_BUY
         )
 
+        # Live: confirm the broker still holds it, so a retry after a timed-out or manual exit can't open the opposite side.
+        if self._s.live_order_placement:
+            try:
+                net_qty = sum(
+                    int(p.get("quantity", 0)) for p in self._kite.positions().get("net", [])
+                    if p.get("exchange") == self.EXCHANGE and p.get("tradingsymbol") == self._symbol
+                )
+            except Exception as exc:
+                logger.error("EXIT for %s skipped: could not read broker positions (%s).", self._symbol, exc)
+                self._notifier.error(
+                    f"🚨 EXIT for {self._symbol} NOT sent: could not read broker positions ({exc}). Check Kite now."
+                )
+                return
+            if net_qty == 0:
+                logger.warning("EXIT for %s skipped: broker already flat. Clearing state.", self._symbol)
+                self._notifier.warning(
+                    f"⚠️ {self._symbol} is already flat at the broker; no exit order sent, state cleared."
+                )
+                self._clear_position()
+                return
+            if (net_qty > 0) != is_long:
+                logger.error("EXIT for %s skipped: broker net qty %d does not match %s.", self._symbol, net_qty, self._position)
+                self._notifier.error(
+                    f"🚨 EXIT for {self._symbol} NOT sent: broker net qty {net_qty} does not match tracked "
+                    f"{self._position}. Check Kite now."
+                )
+                return
+
         order_id = self._place_order(
             symbol=self._symbol,
             transaction_type=transaction_type,
@@ -325,6 +359,15 @@ class OrderManager:
             order_id=order_id,
             fallback_price=exit_price,
         )
+        if order_id == "FAILED" or status.startswith(("REJECTED", "CANCELLED")):
+            # Broker position is still open: keep state so it stays tracked (the tender guard retries next poll).
+            reason = "placement failed" if order_id == "FAILED" else status
+            logger.error("EXIT order for %s failed (%s); position kept.", self._symbol, reason)
+            self._notifier.error(
+                f"🚨 EXIT order for {self._symbol} did NOT go through ({reason}). "
+                f"Position is still OPEN at the broker. Check Kite now."
+            )
+            return
 
         # 100% accurate realized P&L based on real exchange execution prices!
         realized_pnl = self._estimate_pnl(real_exit_price, is_long)
@@ -354,7 +397,9 @@ class OrderManager:
             realized_pnl, signal_result.exit_reason, order_id,
         )
 
-        # Clear state
+        self._clear_position()
+
+    def _clear_position(self) -> None:
         self._state.clear()
         self._symbol    = None
         self._position  = None

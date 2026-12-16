@@ -257,6 +257,8 @@ def test_handle_exit_live_captures_real_fill_and_exact_pnl(order_manager):
     order_manager._s.live_order_placement = True
     # Restore position: LONG @ 12504.0, qty=10
     order_manager.restore_state("GOLDPETAL26DECFUT", qty=10, position="LONG", entry_price=12504.0)
+    order_manager._kite.positions.return_value = {"net": [
+        {"exchange": "MCX", "tradingsymbol": "GOLDPETAL26DECFUT", "quantity": 10}]}
     order_manager._kite.place_order.return_value = "261122004"
     # Real exit fill was 12600.0 (gain of ₹96/g x 10 = ₹960.00)
     order_manager._kite.order_history.return_value = [
@@ -274,3 +276,70 @@ def test_handle_exit_live_captures_real_fill_and_exact_pnl(order_manager):
     assert notifier_args["exit_price"] == 12600.0
     assert notifier_args["pnl_est"] == 960.0
 
+
+
+@pytest.mark.parametrize("failure", ["placement", "rejected"])
+def test_handle_exit_failure_keeps_position_and_state(order_manager, failure):
+    order_manager._s.live_order_placement = True
+    order_manager.restore_state("GOLDPETAL26DECFUT", qty=10, position="LONG", entry_price=12504.0)
+    from src.state_manager import PositionState
+    order_manager._state.save(PositionState("LONG", "GOLDPETAL26DECFUT", 1, 12504.0, 10, 12300.0, None, "2026-11-23T11:00:00+05:30"))
+    order_manager._kite.positions.return_value = {"net": [
+        {"exchange": "MCX", "tradingsymbol": "GOLDPETAL26DECFUT", "quantity": 10}]}
+    if failure == "placement":
+        order_manager._kite.place_order.side_effect = Exception("network down")
+    else:
+        order_manager._kite.place_order.return_value = "261122005"
+        order_manager._kite.order_history.return_value = [
+            {"order_id": "261122005", "status": "REJECTED", "status_message": "RMS block"},
+        ]
+
+    now_ist = datetime(2026, 11, 23, 15, 0, tzinfo=IST)
+    order_manager.handle_exit(SignalResult(action="EXIT_BUY", exit_reason="Trailing SL Hit"), now_ist, exit_price=12590.0)
+
+    assert order_manager.open_position == "LONG"
+    assert order_manager._state.load() is not None
+    order_manager._notifier.exit_trade.assert_not_called()
+    assert order_manager._notifier.error.called
+
+
+def test_entry_refused_while_position_open(order_manager):
+    order_manager._s.live_order_placement = True
+    order_manager._kite.margins.return_value = {"available": {"live_balance": 100000.0}}
+    order_manager._kite.order_margins.return_value = [{"total": 1500.0}]
+    order_manager.restore_state("GOLDPETAL26DECFUT", qty=10, position="LONG", entry_price=12504.0)
+    now_ist = datetime(2026, 11, 23, 15, 0, tzinfo=IST)
+    sig = SignalResult(action="BUY", entry_price=12500.0, trail_sl=12300.0, atr=50.0, candle_time=now_ist)
+    order_manager.handle_buy("GOLDPETAL26DECFUT", 12345, sig, now_ist)
+    order_manager.handle_sell("GOLDPETAL26DECFUT", 12345, sig, now_ist)
+    order_manager._kite.place_order.assert_not_called()
+    assert order_manager.open_qty == 10
+
+
+def test_handle_exit_live_broker_already_flat_sends_no_order(order_manager):
+    """A retried exit must not open the opposite side if the position was already closed."""
+    order_manager._s.live_order_placement = True
+    order_manager.restore_state("GOLDPETAL26DECFUT", qty=10, position="LONG", entry_price=12504.0)
+    from src.state_manager import PositionState
+    order_manager._state.save(PositionState("LONG", "GOLDPETAL26DECFUT", 1, 12504.0, 10, 12300.0, None, "2026-11-23T11:00:00+05:30"))
+    order_manager._kite.positions.return_value = {"net": [
+        {"exchange": "MCX", "tradingsymbol": "GOLDPETAL26DECFUT", "quantity": 0}]}
+
+    now_ist = datetime(2026, 11, 23, 15, 0, tzinfo=IST)
+    order_manager.handle_exit(SignalResult(action="EXIT_BUY", exit_reason="Tender Guard"), now_ist, exit_price=12590.0)
+
+    order_manager._kite.place_order.assert_not_called()
+    assert order_manager.open_position is None
+    assert order_manager._state.load() is None
+
+
+def test_handle_exit_live_positions_unreadable_sends_no_order(order_manager):
+    order_manager._s.live_order_placement = True
+    order_manager.restore_state("GOLDPETAL26DECFUT", qty=10, position="LONG", entry_price=12504.0)
+    order_manager._kite.positions.side_effect = Exception("timeout")
+
+    now_ist = datetime(2026, 11, 23, 15, 0, tzinfo=IST)
+    order_manager.handle_exit(SignalResult(action="EXIT_BUY", exit_reason="Tender Guard"), now_ist, exit_price=12590.0)
+
+    order_manager._kite.place_order.assert_not_called()
+    assert order_manager.open_position == "LONG"

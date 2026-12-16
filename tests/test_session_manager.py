@@ -255,7 +255,7 @@ def test_expiry_tender_guard_triggers_exit_and_rollover_on_open_position(
     with patch.object(sm._contract_selector, "get_contract_expiry", return_value=date(2026, 11, 28)), \
          patch.object(sm, "_fetch_current_ltp", return_value=8550.0), \
          patch.object(sm, "_rollover_active_contract") as mock_rollover, \
-         patch.object(sm._order_mgr, "handle_exit") as mock_exit:
+         patch.object(sm._order_mgr, "handle_exit", side_effect=lambda *a, **k: sm._order_mgr.restore_state(None, 0, None, 0.0)) as mock_exit:
 
         triggered = sm._check_expiry_tender_guard(now_ist)
         assert triggered is True
@@ -675,3 +675,48 @@ def test_run_weekend_standby_notifies_once_per_day(dummy_settings, mock_kite, mo
         assert "Sunday" in weekend_msgs[1]
 
 
+
+
+def test_expiry_tender_guard_failed_exit_keeps_contract(dummy_settings, mock_kite, mock_notifier):
+    """If the tender-guard exit does not go through, do not roll over away from the open position."""
+    from datetime import date
+    sm = SessionManager(settings=dummy_settings, kite_client=mock_kite, notifier=mock_notifier)
+    sm._active_symbol = "GOLDPETAL26NOVFUT"
+    sm._order_mgr.restore_state(symbol="GOLDPETAL26NOVFUT", qty=1, position="LONG", entry_price=8500.0)
+    sm._signal_engine.restore_state("LONG")
+    now_ist = datetime(2026, 11, 22, 15, 0, tzinfo=IST)
+
+    with patch.object(sm._contract_selector, "get_contract_expiry", return_value=date(2026, 11, 28)), \
+         patch.object(sm, "_fetch_current_ltp", return_value=8550.0), \
+         patch.object(sm, "_rollover_active_contract") as mock_rollover, \
+         patch.object(sm._order_mgr, "handle_exit"):  # exit fails: position stays open
+        assert sm._check_expiry_tender_guard(now_ist) is False
+        mock_rollover.assert_not_called()
+        assert sm._signal_engine.position == "LONG"
+
+
+def test_replay_warmup_signals_live_mode_does_not_claim_position(
+    dummy_settings, mock_kite, mock_notifier, tmp_path
+):
+    """Live mode: a replayed position was never bought, so it must not be tracked or saved."""
+    from src.state_manager import StateManager
+    state_mgr = StateManager(state_path=str(tmp_path / "state.json"))
+    dummy_settings.live_order_placement = True
+    sm = SessionManager(settings=dummy_settings, kite_client=mock_kite, notifier=mock_notifier, state_manager=state_mgr)
+    sm._active_symbol = "GOLDPETAL26DECFUT"
+    sm._active_token = 148129543
+
+    base_time = datetime(2026, 11, 20, 9, 0, tzinfo=IST)
+    for i in range(30):
+        t = base_time + timedelta(hours=i)
+        sm._candle_buffer.append({"open": 8000.0, "high": 8010.0, "low": 7990.0, "close": 8005.0,
+                                  "volume": 1000.0, "timestamp": t, "date": t.date()})
+    t = base_time + timedelta(hours=30)
+    sm._candle_buffer.append({"open": 8100.0, "high": 8300.0, "low": 8090.0, "close": 8250.0,
+                              "volume": 5000.0, "timestamp": t, "date": t.date()})
+
+    sm._replay_warmup_signals()
+
+    assert sm._signal_engine.position == "LONG"  # strategy did go long during replay
+    assert sm._order_mgr.open_symbol is None
+    assert state_mgr.load() is None
