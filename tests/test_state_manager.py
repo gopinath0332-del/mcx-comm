@@ -201,3 +201,53 @@ def test_reconcile_live_mode_restores_when_broker_matches(state_mgr, mock_signal
     assert res["restored"] is True
     mock_signal_engine.restore_state.assert_called_once()
     mock_order_manager.restore_state.assert_called_once()
+
+
+def _short_state():
+    return PositionState(
+        position="SHORT", symbol="GOLDPETAL26DECFUT", instrument_token=148129543,
+        entry_price=14500.0, qty=2, long_trail=None, short_trail=12750.0,
+        entry_timestamp="2026-11-23T09:00:00",
+    )
+
+
+def test_reconcile_live_broker_error_keeps_state(state_mgr, mock_signal_engine, mock_order_manager):
+    """A failed positions() call must not be read as 'broker flat' and delete the saved position."""
+    state_mgr.save(_short_state())
+    mock_kite = MagicMock()
+    mock_kite.positions.side_effect = Exception("read timeout")
+
+    res = state_mgr.reconcile(mock_kite, mock_signal_engine, mock_order_manager, live_mode=True)
+
+    assert res["restored"] is True
+    assert state_mgr.load() is not None
+    mock_order_manager.restore_state.assert_called_once()
+
+
+def test_reconcile_live_other_contract_only_clears_state(state_mgr, mock_signal_engine, mock_order_manager):
+    """A broker position in a different contract does not confirm the saved one."""
+    state_mgr.save(_short_state())
+    mock_kite = MagicMock()
+    mock_kite.positions.return_value = {
+        "net": [{"exchange": "MCX", "tradingsymbol": "CRUDEOIL26DECFUT", "quantity": 1}]
+    }
+
+    res = state_mgr.reconcile(mock_kite, mock_signal_engine, mock_order_manager, live_mode=True)
+
+    assert res["status"] == "stale_cleared"
+    mock_order_manager.restore_state.assert_not_called()
+
+
+def test_save_crash_mid_write_keeps_previous_state(state_mgr, temp_state_file, monkeypatch):
+    """If writing fails part-way, the old state.json must still load."""
+    state_mgr.save(_short_state())
+
+    def broken_dump(data, f, **kw):
+        f.write('{"position": "LO')  # partial write, then crash
+        raise OSError("power cut")
+
+    monkeypatch.setattr("src.state_manager.json.dump", broken_dump)
+    state_mgr.save(_short_state())
+
+    loaded = state_mgr.load()
+    assert loaded is not None and loaded.symbol == "GOLDPETAL26DECFUT"

@@ -8,6 +8,7 @@ build/
 .venv/
 venv/
 data/state.json
+data/state.json.tmp
 data/live_trades.csv
 logs/
 *.log

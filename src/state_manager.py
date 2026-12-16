@@ -72,8 +72,13 @@ class StateManager:
         """Persist position state to JSON."""
         try:
             data = asdict(state)
-            with open(self._path, "w", encoding="utf-8") as f:
+            # Write then rename, so a power cut mid-write never leaves a truncated state.json.
+            tmp_path = self._path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self._path)
             logger.info("State saved: %s qty=%d", state.symbol, state.qty)
         except Exception as exc:
             logger.error("Failed to save state: %s", exc)
@@ -152,20 +157,30 @@ class StateManager:
             logger.info("Reconciliation (PAPER): no open positions (clean start).")
             return {"status": "clean", "restored": False}
 
-        if saved is None and not broker_positions:
+        if broker_positions is None:
+            # Broker unreadable: never treat that as "flat". Keep saved state; live exits re-check the broker.
+            if saved is None:
+                logger.warning("Reconciliation: could not read broker positions and no saved state.")
+                return {"status": "broker_unknown", "restored": False}
+            logger.warning(
+                "Reconciliation: could not read broker positions; keeping saved state for %s.",
+                saved.symbol,
+            )
+        elif saved is None and not broker_positions:
             logger.info("Reconciliation: no open positions (clean start).")
             return {"status": "clean", "restored": False}
-
-        if saved is not None and not broker_positions:
-            # State file exists but no broker position — stale state, clear it
+        elif saved is not None and not any(
+            p.get("tradingsymbol") == saved.symbol for p in broker_positions
+        ):
+            # Broker holds nothing in the saved contract — stale state, clear it
             logger.warning(
-                "Reconciliation: stale state found for %s but no broker position. Clearing.",
+                "Reconciliation: stale state found for %s but no broker position in it. Clearing.",
                 saved.symbol,
             )
             self.clear()
             return {"status": "stale_cleared", "restored": False}
 
-        if saved is None and broker_positions:
+        elif saved is None:
             # Broker has position but we have no state — log warning, don't trade
             syms = [p.get("tradingsymbol") for p in broker_positions]
             logger.warning(
@@ -205,13 +220,15 @@ class StateManager:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _fetch_broker_positions(self, kite, live_mode: bool) -> list[dict]:
+    def _fetch_broker_positions(self, kite, live_mode: bool) -> list[dict] | None:
         """
         Fetch open MCX positions from Kite.
-        Returns list of position dicts with net qty != 0.
+        Returns list of position dicts with net qty != 0, or None if the broker could not be read.
         """
-        if not live_mode or kite is None:
+        if not live_mode:
             return []
+        if kite is None:
+            return None
         try:
             positions = kite.positions()
             net_positions = positions.get("net", [])
@@ -223,4 +240,4 @@ class StateManager:
             return open_mcx
         except Exception as exc:
             logger.warning("Could not fetch broker positions for reconciliation: %s", exc)
-            return []
+            return None
