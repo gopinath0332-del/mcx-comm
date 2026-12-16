@@ -656,6 +656,9 @@ class SessionManager:
         When signal feed (e.g. MCX:GOLD, 10g) differs from execution contract
         (e.g. MCX:GOLDPETAL, 1g), scale price/ATR/trail_sl to the execution
         contract's unit price so LotSizer and OrderManager stay accurate.
+
+        trail_sl is NOT scaled: it is persisted to state.json and restored into
+        SignalEngine, which compares it to signal-feed (GOLD) HA closes.
         """
         if not self._signal_token or self._signal_token == self._active_token:
             return result
@@ -669,7 +672,6 @@ class SessionManager:
             result,
             entry_price=exec_ltp,
             atr=result.atr * scale,
-            trail_sl=(result.trail_sl * scale if result.trail_sl is not None else None),
         )
 
     def _resolve_signal_contract(self) -> None:

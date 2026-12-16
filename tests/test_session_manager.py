@@ -609,7 +609,7 @@ def test_get_back_month_contract():
 
 
 def test_cross_instrument_signal_scaling(dummy_settings, mock_kite, mock_notifier):
-    """Signals on MCX:GOLD (10g) scale entry/ATR/trail_sl to MCX:GOLDPETAL (1g)."""
+    """Signals on MCX:GOLD (10g) scale entry/ATR to MCX:GOLDPETAL (1g); trail_sl stays in GOLD scale."""
     from src.signal_engine import SignalResult
 
     dummy_settings.signal_instrument_prefix = "MCX:GOLD"
@@ -625,7 +625,9 @@ def test_cross_instrument_signal_scaling(dummy_settings, mock_kite, mock_notifie
 
     assert scaled.entry_price == 12500.0
     assert scaled.atr == pytest.approx(100.0)
-    assert scaled.trail_sl == pytest.approx(12700.0)
+    # Trail is saved to state.json and restored into SignalEngine (GOLD scale):
+    # scaling it made a restarted short exit at once (HA close 1,24,437 >= trail 12,692).
+    assert scaled.trail_sl == 127000.0
 
 
 def test_run_weekend_standby_notifies_once_per_day(dummy_settings, mock_kite, mock_notifier):
