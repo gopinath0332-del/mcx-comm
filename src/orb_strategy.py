@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 
 LONG, SHORT = 1, -1
 
-STOP, TARGET, EOD = "STOP_LOSS", "TAKE_PROFIT", "EOD_SQUARE_OFF"
+STOP, TARGET, TRAIL, EOD = "STOP_LOSS", "TAKE_PROFIT", "TRAILING_STOP", "EOD_SQUARE_OFF"
 AMBIGUOUS_ENTRY, AMBIGUOUS_EXIT, AMBIGUOUS_REVERSAL = "AMBIGUOUS_ENTRY", "AMBIGUOUS_EXIT", "AMBIGUOUS_REVERSAL"
 DATA_GAP, STALE_EOD, NO_QUOTE = "DATA_GAP", "STALE_EOD_PRICE", "NO_QUOTE"
 MAX_GAP = timedelta(minutes=5)
@@ -37,6 +37,8 @@ class Bar:
     bid: float = 0.0        # live ticks only
     ask: float = 0.0
     gap: bool = False       # first tick after the feed was down
+    trail: float = 0.0      # Supertrend line known at the bar's open
+    trail_side: int = 0     # LONG when the line is below price, SHORT above, 0 without a line
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class OrbParams:
     slippage_ticks: float = 1.0
     max_entries: int = 2
     bar_length: timedelta = timedelta(minutes=1)    # zero for live ticks
+    trailing: bool = False  # exit at the bars' trail line instead of at a target
 
 
 @dataclass
@@ -165,6 +168,8 @@ class OrbDay:
             if self.pos:                                    # reversal is live from the open
                 self._manage(bar)
             return
+        if self._trailed(bar):
+            return
         if self._beyond(bar.o, pos.target, pos.side):       # gap through the target
             self._exit(bar.t, pos.target, TARGET)
             return
@@ -191,6 +196,20 @@ class OrbDay:
             self._exit(bar.t, self._trigger(own_side), STOP)
         else:
             self._check_target(bar)
+
+    def _trailed(self, bar: Bar) -> bool:
+        """Exit at the trail line. It counts from the bar after entry, and only while tighter than the stop."""
+        pos, opposite = self.pos, -self.pos.side
+        if (not self.p.trailing or bar.t <= pos.entry_time or bar.trail_side != pos.side
+                or not self._beyond(bar.trail, pos.stop, pos.side) or not self._crossed(bar, bar.trail, opposite)):
+            return False
+        if self._beyond(bar.o, bar.trail, opposite):
+            ref = bar.o
+        else:                               # first tick strictly beyond the line, which can lie between ticks
+            steps = bar.trail / self.p.tick
+            ref = (math.ceil(steps) - 1 if pos.side == LONG else math.floor(steps) + 1) * self.p.tick
+        self._exit(bar.t, ref, TRAIL)
+        return True
 
     def _check_target(self, bar: Bar) -> None:
         if self.pos and self._crossed(bar, self.pos.target, self.pos.side):
@@ -221,9 +240,12 @@ class OrbDay:
     def _enter(self, side: int, bar: Bar, ref: float, reversal: bool = False) -> Trade:
         fill = self._fill(side, ref)
         stop = self._boundary(-side)
-        raw = fill + side * abs(fill - stop) * self.p.risk_reward
-        steps = raw / self.p.tick                           # round to the tick further away
-        target = (math.ceil(steps - 1e-9) if side == LONG else math.floor(steps + 1e-9)) * self.p.tick
+        if self.p.trailing:
+            target = side * math.inf
+        else:
+            raw = fill + side * abs(fill - stop) * self.p.risk_reward
+            steps = raw / self.p.tick                       # round to the tick further away
+            target = (math.ceil(steps - 1e-9) if side == LONG else math.floor(steps + 1e-9)) * self.p.tick
         self.pos = Trade(side, bar.t, ref, fill, stop, target, reversal, best=ref, worst=ref)
         self.trades.append(self.pos)
         self._flag_no_quote(self.pos, side)

@@ -7,6 +7,7 @@ from config.settings import get_crude_orb_settings
 from scripts.backtest_crude_orb import pick_contract, run_backtest
 from src.mcx_calendar import IST, MCXCalendar
 from src.orb_report import metrics, render_html
+from src.orb_session import supertrend
 
 DAY = date(2026, 12, 21)
 
@@ -38,6 +39,26 @@ def test_pnl_parts_add_up(cfg):
     assert (t.gross_pnl, t.slippage, t.points) == (650, 20, 63)
     assert t.net_pnl == pytest.approx(630 - t.charges) and 40 < t.charges < 60
     assert t.front_month and list(days["status"]) == ["traded"]
+
+
+def test_supertrend_values_and_no_look_ahead():
+    t0 = datetime(2026, 12, 21, 9, 0, tzinfo=IST)
+    hours = [(100, 110, 100, 108), (108, 122, 108, 120), (120, 126, 116, 124), (124, 125, 100, 102)]
+    df = pd.DataFrame([(t0 + timedelta(hours=i), *h) for i, h in enumerate(hours)], columns=["date", "open", "high", "low", "close"])
+    st = supertrend(df, 60, 1, 1)
+    # Upper bands 115, 115 (not 129), 131, 131 (not 137.5); lower 95, 101, 111, 111. Closes at 120 and 102 turn it.
+    assert list(st["side"]) == [-1, 1, 1, -1] and list(st["line"]) == [115, 101, 111, 131]
+    assert st["known"].iloc[0] == t0 + timedelta(hours=1)
+    pd.testing.assert_frame_equal(supertrend(df[:3], 60, 1, 1), st[:3])
+
+
+def test_supertrend_run_trails_and_reports_without_a_target(cfg):
+    trail = cfg.model_copy(update={"profit_exit": "supertrend", "supertrend_minutes": 1})
+    trades, days = run_backtest(trail, [contract("JAN", JAN, {DAY: day_frame(DAY, WINNER + [(5060, 5062, 5058, 5061), (5061, 5061, 5050, 5052)])})], MCXCalendar())
+    t = trades.iloc[0]          # third minute 5058-5062: line 5060 - 4 = 5056, first tick beyond it 5055
+    assert (t.exit_reason, t.exit_level, len(trades)) == ("TRAILING_STOP", 5055, 1)
+    m = metrics(trades, cfg.initial_capital)
+    assert "Supertrend (1,1) trail, 1 min" in render_html(trades, days, trail, [(1, m, m)], exit_tests=[("x", trades)])
 
 
 def test_thin_days_are_skipped_with_a_reason(cfg):
@@ -75,5 +96,5 @@ def test_metrics_drawdown_and_runs():
 def test_report_is_self_contained(cfg):
     trades, days = run_backtest(cfg, [contract("JAN", JAN, {DAY: day_frame(DAY, WINNER)})], MCXCalendar())
     m = metrics(trades, cfg.initial_capital)
-    html = render_html(trades, days, cfg, [(1, m, m)])
+    html = render_html(trades, days, cfg, [(1, m, m)], exit_tests=[("Target at 1:2", trades)])
     assert "<script src" not in html and "<link" not in html and "₹1,00,000" in html

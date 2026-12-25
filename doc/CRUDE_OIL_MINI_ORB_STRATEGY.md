@@ -506,6 +506,24 @@ The other 28 days use the January 2027 contract before it became the front month
 
 The first command makes read-only calls to Kite and needs a fresh token. Run it before each contract expires. The second works offline and writes `reports/crude_orb/report.html` and `trades.csv`.
 
+### Exit test: Supertrend trail instead of the 1:2 target
+
+Tested on 25 December 2026, not adopted. `profit_exit` stays `target`. The Supertrend (1,1) line replaces only the target: the range stop and single reversal stay, the trail starts on the minute after entry, and a trail exit ends the day. The exit is an intrabar cross of the last finished candle's line. The 1-hour candle was chosen before the run because it is the strategy's timeframe; the others show sensitivity only. All 36 usable days:
+
+| Profit exit | Trades | Win rate | Net P&L | Profit factor | Max drawdown | Net, front month only |
+|---|---|---|---|---|---|---|
+| Target 1:2 | 49 | 34.7% | -₹2,451 | 0.84 | ₹7,096 | +₹1,140 |
+| **Supertrend, 60 min** | 49 | 26.5% | -₹471 | 0.97 | ₹7,064 | +₹1,640 |
+| Supertrend, 15 min | 36 | 41.7% | +₹1,585 | 1.24 | ₹1,992 | +₹1,540 |
+| Supertrend, 5 min | 37 | 21.6% | -₹585 | 0.90 | ₹3,290 | +₹800 |
+| Supertrend, 1 min | 36 | 22.2% | -₹2,485 | 0.29 | ₹3,232 | -₹600 |
+
+The 60-minute gain of ₹1,980 comes from one day: 2 November 2026 alone adds ₹2,460. Without that day the trail is ₹480 worse than the target. Repeat the test on Fyers history before deciding.
+
+```bash
+./venv/bin/python scripts/backtest_crude_orb.py --exit supertrend    # writes reports/crude_orb_supertrend/
+```
+
 **Calendar:** 2026 and 2027 are complete. The 2027 half days come from two matching secondary lists that cite MCX circular MCX/TRD/719/2026, because MCX blocks scripted access to the PDF. Add the 2023 to 2025 holidays before using Fyers history.
 
 **Connecting to live trading later:** `src/orb_strategy.py` holds the rules without data or order code, and paper trading (section 17) now runs them on live ticks. Live trading still needs the order handling in section 12 and the checks listed there. None of that is built.

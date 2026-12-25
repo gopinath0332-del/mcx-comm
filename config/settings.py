@@ -14,6 +14,7 @@ project's .env, it takes precedence.
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -130,6 +131,10 @@ class CrudeOrbSettings(BaseModel):
     barrels_per_lot: int
     tick_size: float
     risk_reward: float
+    profit_exit: Literal["target", "supertrend"]
+    supertrend_minutes: int = Field(ge=1, le=60)
+    supertrend_period: int = Field(ge=1)
+    supertrend_multiplier: float = Field(gt=0)
     slippage_ticks: float
     square_off_minutes_before_close: int
     entry_cutoff_minutes_before_square_off: int

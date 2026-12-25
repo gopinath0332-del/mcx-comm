@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from src.orb_strategy import (AMBIGUOUS_ENTRY, AMBIGUOUS_EXIT, AMBIGUOUS_REVERSAL, DATA_GAP, EOD, LONG, SHORT,
-                              STALE_EOD, STOP, TARGET, Bar, OrbParams, select_contract, simulate_day)
+                              STALE_EOD, STOP, TARGET, TRAIL, Bar, OrbParams, select_contract, simulate_day)
 from src.mcx_calendar import IST
 
 START = datetime(2026, 12, 21, 18, 0, tzinfo=IST)
@@ -132,6 +132,35 @@ def test_eod_square_off_ignores_bars_from_the_deadline():
 def test_missing_bars_are_flagged_and_position_still_closed():
     t, = run(LONG_ENTRY, (5002, 5003, 5001, 5002), times=[START, START + timedelta(minutes=20)])
     assert t.exit_reason == EOD and set(t.flags) == {DATA_GAP, STALE_EOD}
+
+
+def trail_run(*bars):
+    """bars: (ohlc, line, side)"""
+    return simulate_day(5000, 4970, [Bar(START + timedelta(minutes=i), *b, trail=line, trail_side=side) for i, (b, line, side) in enumerate(bars)],
+                        CUTOFF, SQUARE_OFF, OrbParams(trailing=True))
+
+
+@pytest.mark.parametrize("bar,line,exit_ref", [
+    ((5090, 5095, 5079, 5085), 5080, 5079),     # one tick beyond the line
+    ((5090, 5095, 5079, 5085), 5080.5, 5080),   # line between ticks
+    ((5075, 5095, 5070, 5085), 5080, 5075),     # opens beyond the line
+    ((5075, 5095, 4960, 4965), 5060, 5059),     # the line is hit before the range stop, so no reversal
+])
+def test_trail_exit_replaces_the_target_and_ends_the_day(bar, line, exit_ref):
+    t, = trail_run((LONG_ENTRY, 4990, LONG), ((5002, 5090, 5001, 5090), 4990, LONG), (bar, line, LONG), (SHORT_ENTRY, 0, 0))
+    assert (t.exit_reason, t.exit_ref) == (TRAIL, exit_ref)
+
+
+def test_short_trail_exit():
+    t, = trail_run((SHORT_ENTRY, 4990, SHORT), ((4900, 4911, 4899, 4905), 4910.5, SHORT))
+    assert (t.exit_reason, t.exit_ref, t.exit_fill) == (TRAIL, 4911, 4912)
+
+
+def test_trail_is_ignored_when_touched_or_against_the_trade_or_looser_than_the_stop():
+    assert trail_run((LONG_ENTRY, 4990, LONG), ((5002, 5003, 4990, 4995), 4990, LONG))[0].exit_reason == EOD
+    assert trail_run((LONG_ENTRY, 4990, LONG), ((5002, 5003, 4990, 4995), 4998, SHORT))[0].exit_reason == EOD
+    a, b = trail_run((LONG_ENTRY, 4960, LONG), ((5002, 5003, 4955, 4958), 4960, LONG))
+    assert (a.exit_reason, a.exit_ref, b.side) == (STOP, 4969, SHORT)
 
 
 def test_no_position_survives_any_random_day():

@@ -15,7 +15,7 @@ import pandas as pd
 from config.settings import CrudeOrbSettings
 from src.charges import round_trip_charges
 from src.mcx_calendar import IST, Session
-from src.orb_strategy import STOP, TARGET, Bar, OrbParams, Trade, simulate_day
+from src.orb_strategy import LONG, SHORT, STOP, TARGET, Bar, OrbParams, Trade, simulate_day
 
 
 class DayTimes(NamedTuple):
@@ -45,6 +45,27 @@ def order_params(cfg: CrudeOrbSettings, slippage: float, **changes) -> OrbParams
     return OrbParams(cfg.tick_size, cfg.risk_reward, slippage, cfg.max_entries_per_day, **changes)
 
 
+def supertrend(df: pd.DataFrame, minutes: int, period: int, multiplier: float) -> pd.DataFrame:
+    """Supertrend of one day's candles, one row per larger candle: `known` (its end), `line`, `side`.
+    shortcut: starts afresh each day, so early lines differ from a multi-day chart; pass earlier days if that matters."""
+    c = df.groupby(df["date"].dt.floor(f"{minutes}min")).agg(high=("high", "max"), low=("low", "min"), close=("close", "last"))
+    before = c["close"].shift()
+    true_range = pd.concat([c["high"] - c["low"], (c["high"] - before).abs(), (c["low"] - before).abs()], axis=1).max(axis=1)
+    band = multiplier * true_range.ewm(alpha=1 / period, adjust=False).mean()
+    mid = (c["high"] + c["low"]) / 2
+    rows, side, upper, lower, last = [], SHORT, float("inf"), float("-inf"), 0.0
+    for start, up, down, close in zip(c.index, mid + band, mid - band, c["close"]):
+        upper = up if up < upper or last > upper else upper
+        lower = down if down > lower or last < lower else lower
+        if close > upper:
+            side = LONG
+        elif close < lower:
+            side = SHORT
+        rows.append((start + timedelta(minutes=minutes), lower if side == LONG else upper, side))
+        last = close
+    return pd.DataFrame(rows, columns=["known", "line", "side"])
+
+
 def run_day(session: Session, df: pd.DataFrame | None, cfg: CrudeOrbSettings, slippage: float) -> tuple[list[Trade], tuple | str]:
     """Rules on one day of traded candles: (trades, range) or ([], reason the day was skipped)."""
     times = day_times(session, cfg)
@@ -59,8 +80,15 @@ def run_day(session: Session, df: pd.DataFrame | None, cfg: CrudeOrbSettings, sl
     rng = opening_range(df, times, cfg)
     if isinstance(rng, str):
         return [], rng
-    bars = [Bar(*r) for r in df[df["date"] >= times.end][["date", "open", "high", "low", "close"]].itertuples(index=False, name=None)]
-    return simulate_day(*rng, bars, times.cutoff, times.square_off, order_params(cfg, slippage)), rng
+    after = df[df["date"] >= times.end][["date", "open", "high", "low", "close"]]
+    trailing = cfg.profit_exit == "supertrend"
+    if trailing:        # each minute sees the line of the last finished candle only
+        lines = supertrend(df, cfg.supertrend_minutes, cfg.supertrend_period, cfg.supertrend_multiplier)
+        after = pd.merge_asof(after, lines, left_on="date", right_on="known")
+        bars = [Bar(*r[:5], trail=r.line, trail_side=r.side) for r in after.itertuples(index=False)]
+    else:
+        bars = [Bar(*r) for r in after.itertuples(index=False, name=None)]
+    return simulate_day(*rng, bars, times.cutoff, times.square_off, order_params(cfg, slippage, trailing=trailing)), rng
 
 
 def trade_rows(found: list[Trade], base: dict, rng: tuple[float, float], session: Session, cfg: CrudeOrbSettings, rates: list[dict]) -> list[dict]:

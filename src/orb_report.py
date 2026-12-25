@@ -7,6 +7,7 @@ Metrics and the self-contained HTML report for the Crude Oil Mini ORB backtest a
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from html import escape
 
@@ -14,7 +15,7 @@ import pandas as pd
 
 from src.formatting import inr, rs
 
-REASONS = {"STOP_LOSS": "Stop-loss", "TAKE_PROFIT": "Take-profit", "EOD_SQUARE_OFF": "EOD square-off"}
+REASONS = {"STOP_LOSS": "Stop-loss", "TAKE_PROFIT": "Take-profit", "TRAILING_STOP": "Supertrend trail", "EOD_SQUARE_OFF": "EOD square-off"}
 
 
 def _longest(wins: list[bool], value: bool) -> int:
@@ -80,6 +81,12 @@ def _groups(t: pd.DataFrame, key, capital: float, names: dict | None = None) -> 
     return _table(GROUP_HEAD, rows, "num")
 
 
+def exit_name(cfg) -> str:
+    if cfg.profit_exit == "target":
+        return f"Target at 1:{cfg.risk_reward:g}"
+    return f"Supertrend ({cfg.supertrend_period},{cfg.supertrend_multiplier:g}) trail, {cfg.supertrend_minutes} min"
+
+
 def _day(d) -> str:
     return "not yet" if d is None else f"{d.day} {d:%b %Y}"
 
@@ -102,7 +109,7 @@ def _paper_section(t: pd.DataFrame, used: pd.DataFrame, tested: pd.DataFrame, cf
 <section><h2>Paper against backtest on the same evenings</h2>{_table(["Date", "Paper trades", "Paper net", "Backtest trades", "Backtest net", "Difference", "Feed interruptions"], rows, "num")}</section>"""
 
 
-def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested: pd.DataFrame | None = None) -> str:
+def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested: pd.DataFrame | None = None, exit_tests: list = ()) -> str:
     """`tested` (backtest trades on the same days) turns this into the paper trading report."""
     paper = tested is not None
     cap = cfg.initial_capital
@@ -171,7 +178,10 @@ def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested
 <li>DATA_GAP marks trades open or entered when the price feed was interrupted. {int(flagged.sum())} of {len(t)} trades carry a flag.</li>
 <li>The opening range comes from Kite's 1-minute candles. A day is used only if at least {cfg.min_traded_range_minutes} of the 60 minutes had trades.</li>"""
     else:
-        extra, title = f"""<section><h2>Slippage test</h2><p>The main result assumes {cfg.slippage_ticks:g} tick per fill. Real breakout fills may be worse.</p>{slip}</section>""", "Crude Oil Mini ORB backtest"
+        extra, title = f"""<section><h2>Slippage test</h2><p>The main result assumes {cfg.slippage_ticks:g} tick per fill. Real breakout fills may be worse.</p>{slip}</section>
+<section><h2>Profit exit test</h2><p>This report uses: {exit_name(cfg)}. The first entry of each day and the range stop are the same in every row; only the profit exit changes. After a profit exit the day is over, so the number of reversals can differ.</p>
+<h3>All days</h3>{_table(GROUP_HEAD + ["Max drawdown"], [_group_row(n, x, cap) + [rs(metrics(x, cap)["max_dd"])] for n, x in exit_tests], "num")}
+<h3>Front month only</h3>{_table(GROUP_HEAD + ["Max drawdown"], [_group_row(n, f, cap) + [rs(metrics(f, cap)["max_dd"])] for n, x in exit_tests for f in [x[x["front_month"]]]], "num")}</section>""", "Crude Oil Mini ORB backtest"
         sub = f"Backtest on 1-minute candles, {{span}}. {len(used)} usable days, {len(front['date'].unique())} trading days on the front-month contract."
         warning = f"""<strong>This sample is too small to judge the strategy.</strong> Zerodha has no minute data for expired contracts. Only
 {int(used['front_month'].sum())} days follow your contract rule. The others use the January 2027 contract before it became the front month, when it traded less, so real fills could have been worse."""
@@ -181,7 +191,7 @@ def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested
 <li>Largest moves for and against a trade are measured on whole candles, so they are approximate.</li>"""
 
     trade_rows = [[_day(r.date), r.contract, "yes" if r.front_month else "no", r.direction + (" (reversal)" if r.reversal else ""),
-                   f"{r.orb_high:.0f} / {r.orb_low:.0f}", f"{r.entry_time:%H:%M}", inr(r.entry_price), inr(r.stop), inr(r.target),
+                   f"{r.orb_high:.0f} / {r.orb_low:.0f}", f"{r.entry_time:%H:%M}", inr(r.entry_price), inr(r.stop), inr(r.target) if math.isfinite(r.target) else "-",
                    f"{r.exit_time:%H:%M}", inr(r.exit_price), REASONS[r.exit_reason], inr(r.points, sign=True), rs(r.gross_pnl, sign=True), rs(r.slippage),
                    rs(r.brokerage, 2), rs(r.transaction + r.sebi, 2), rs(r.ctt, 2), rs(r.stamp, 2), rs(r.gst, 2), rs(r.net_pnl, sign=True), r.flags or "-"]
                   for r in t.itertuples()]

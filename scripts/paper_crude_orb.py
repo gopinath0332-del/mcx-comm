@@ -150,6 +150,8 @@ def main() -> None:
     parser.add_argument("--report", action="store_true", help="Only rebuild the report from recorded days")
     args = parser.parse_args()
     cfg = get_crude_orb_settings()
+    if cfg.profit_exit != "target":     # live ticks carry no Supertrend line: trades would have no profit exit
+        raise SystemExit("Paper trading supports only profit_exit: target")
     folder = os.path.join(ROOT, cfg.paper_dir)
     if args.report:
         print(write_report(folder, cfg, MCXCalendar(), clock()))

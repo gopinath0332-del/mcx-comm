@@ -26,6 +26,7 @@ The Kite access token comes from `nifty-strike-engine` through `NSE_ENV_PATH`. I
 ```bash
 ./venv/bin/python scripts/fetch_crude_data.py      # read-only Kite download to ../backtest-data/crudeoilm-mcx
 ./venv/bin/python scripts/backtest_crude_orb.py    # offline, writes reports/crude_orb/
+./venv/bin/python scripts/backtest_crude_orb.py --exit supertrend    # trailing exit instead of the target, writes reports/crude_orb_supertrend/
 ```
 
 Run the download before each contract expires. Kite drops minute data at expiry.
