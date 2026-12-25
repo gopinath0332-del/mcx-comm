@@ -81,6 +81,8 @@ int   entries = strategy.closedtrades + strategy.opentrades - tradesBefore
 float pos  = strategy.position_size
 float stopNow = na
 float targetNow = na
+float triggerNow = na        // +1R level, until price passes it
+bool  safe = false            // +1R was passed, the stop is at break-even
 
 if pos == 0
     if ready and canEnter and entries == 0
@@ -103,7 +105,6 @@ else
         float fill  = strategy.position_avg_price
         float other = side > 0 ? lo : hi
         float risk  = math.abs(fill - other)
-        bool  safe  = false
         stopNow := other - side * tick
         if exitMode == "Target 1:2"
             float raw = (fill + side * risk * riskReward) / tick
@@ -118,6 +119,8 @@ else
                 safe := (best - (fill + side * risk)) * side > 0
             if safe
                 stopNow := fill + side * costPoints - side * tick
+            else
+                triggerNow := fill + side * risk
         bool   reverse = entries == 1 and canEnter and not safe
         string n       = str.tostring(entries)
         strategy.order("Stop " + n, side > 0 ? strategy.short : strategy.long, math.abs(pos) + (reverse ? qty : 0), stop = stopNow,
@@ -129,7 +132,10 @@ else
 // ---- Display ----
 plot(ready ? hi : na, "Range high", color.teal, 2, plot.style_linebr)
 plot(ready ? lo : na, "Range low", color.orange, 2, plot.style_linebr)
-plot(stopNow, "Stop", color.red, 1, plot.style_linebr)
+plot(safe ? na : stopNow, "Stop", color.red, 1, plot.style_linebr)
+plot(triggerNow, "+1R level", color.fuchsia, 1, plot.style_linebr)
+plot(safe ? stopNow : na, "Break-even stop", color.fuchsia, 3, plot.style_linebr)
+plotshape(safe and not safe[1], "+1R reached", shape.labeldown, location.abovebar, color.fuchsia, text = "+1R: stop to break-even", textcolor = color.white)
 plot(targetNow, "Target", color.green, 1, plot.style_linebr)
 bgcolor(weekday and time >= rangeStart and barEnd <= rangeEnd ? color.new(color.blue, 90) : na, title = "Range hour")
 bgcolor(pos > 0 ? color.new(color.green, 80) : pos < 0 ? color.new(color.red, 80) : na, title = "In position: green long, red short")
