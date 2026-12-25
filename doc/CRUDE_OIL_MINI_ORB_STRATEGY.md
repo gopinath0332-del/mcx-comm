@@ -21,8 +21,9 @@ Three facts found during research change the plan.
 | D3 | After a take-profit, may the strategy trade again that day? | **Decided:** no, the day is finished | Your section 6 forbids an automatic opposite entry but does not define a new signal |
 | D4 | Last time a new entry is allowed | **Decided:** 1 hour before square-off (22:15 or 22:40) | A later trade has little time to reach a 1:2 target |
 | D5 | Backtest starting capital and slippage | **Decided:** ₹1,00,000. Slippage stays at the proposed 1 tick per fill | Affects drawdown % and net P&L |
+| D6 | Profit exit | **Decided on 25 December 2026:** once price passes +1R, the stop moves to entry + 9 points and the trade is held until square-off. This replaces the 1:2 target, which stays available as `profit_exit: target` | A fixed target cuts the few big trend days short (section 16) |
 
-All are settings, not fixed code.
+All are settings, not fixed code. Where later sections describe a target, they describe `profit_exit: target`; the break-even stop takes its place in the same steps.
 
 ### Where this differs from your requirement
 
@@ -38,15 +39,15 @@ All are settings, not fixed code.
 
 ## 1. Strategy overview
 
-The high and low of the 17:00 to 18:00 IST candle form a range. After 18:00, the first price to cross out of that range sets the direction. The opposite side of the range is the stop. The target is twice the risk. If the stop is hit, the strategy may reverse once. Everything is closed the same evening.
+The high and low of the 17:00 to 18:00 IST candle form a range. After 18:00, the first price to cross out of that range sets the direction. The opposite side of the range is the stop. Once price has moved in favour by more than the risk (+1R), the stop moves to break-even and the trade is held (D6). If the original stop is hit, the strategy may reverse once. Everything is closed the same evening.
 
 | Setting | Value |
 |---|---|
 | Instrument | MCX Crude Oil Mini futures (`CRUDEOILM`) |
 | Contract | 10 barrels, tick ₹1 per barrel, so 1 point = ₹10 per lot [S5] |
 | Range | 17:00:00 to 17:59:59 IST |
-| Entry, stop, target | Intrabar cross, never candle close |
-| Risk to reward | 1:2 |
+| Entry, stop, break-even stop | Intrabar cross, never candle close |
+| Profit exit | From +1R, stop at entry + 9 points, then hold. No fixed target |
 | Direction | Long and short |
 | Size | 1 lot |
 | Maximum entries per day | 2, including a reversal |
@@ -74,6 +75,15 @@ Notation: `H` = range high, `L` = range low, one tick = ₹1.
 | Short stop | Price crosses above `H` | `H + 1` or higher |
 | Long target `T` | Price crosses above `T` | `T + 1` or higher |
 | Short target `T` | Price crosses below `T` | `T − 1` or lower |
+
+With the break-even exit (D6) there is no target. For a long with entry fill `E` and risk `R`:
+
+| Event | Condition | Exact price that triggers it |
+|---|---|---|
+| Stop moves to break-even | Price crosses above `E + R` | `E + R + 1` or higher |
+| Break-even exit | After that, price crosses below `E + 9` | `E + 8` or lower |
+
+A short mirrors this. The day is over after a break-even exit; there is no reversal.
 
 Consequences:
 
@@ -163,7 +173,9 @@ The entry fill is the actual price including slippage. A gap entry therefore has
 | Fill | 5,002 | 4,968 |
 | Stop level | 4,970 | 5,000 |
 | Risk | 32 | 32 |
-| Target | 5,066 | 4,904 |
+| Target (`profit_exit: target`) | 5,066 | 4,904 |
+| Break-even starts beyond (D6) | 5,034 | 4,936 |
+| Break-even stop (D6) | 5,011 | 4,959 |
 
 ## 7. Historical data requirements
 
@@ -248,7 +260,7 @@ Each day follows this sequence:
 ```text
 WAIT_RANGE --18:00--> ARMED (both sides)
 ARMED --cross H--> LONG        ARMED --cross L--> SHORT
-LONG/SHORT --target--> DONE                         (D3)
+LONG/SHORT --target or break-even stop--> DONE      (D3, D6)
 LONG/SHORT --stop, first trade--> reverse, once
 LONG/SHORT --stop, second trade--> DONE
 any state --square-off time--> flat, DONE
@@ -256,7 +268,7 @@ any state --square-off time--> flat, DONE
 
 - **After a stop on the first trade:** exit, confirm the position is zero, then enter the opposite side. The first direction is not tried again.
 - **If the stop is hit after the last entry time:** exit only, no reversal.
-- **After a target:** finished for the day (D3).
+- **After a target or a break-even exit:** finished for the day (D3, D6).
 
 **Alternative considered for D3 and rejected:** after a target, allow one new trade only if a full 1-minute candle closes back inside the range and price then crosses either side. This can enter long after a winning short, which is close to what the requirement warns against. That is why it was rejected.
 
@@ -341,6 +353,7 @@ Not included: income tax, the Kite Connect subscription, and Zerodha's ₹50 + G
 | Order types | Entries and exits are limit orders priced 1% through the market, and the stop is a stop-limit with the same allowance. No market or stop-market order is used, so `market_protection` is not needed |
 | Early exit | The stop is modified into a limit that fills at once. If that is refused or ignored, it is cancelled and a new exit is sent |
 | Target | Follows the paper trade's fill, not the real fill, so a restart repeats the same decisions. The difference is a few points |
+| Break-even (D6) | The program watches the level and then turns the resting stop into the exit, as for a target. The order at the exchange stays at the range stop, so if the program or its connection fails after +1R, only the range stop protects the trade |
 | Old signals | An entry signal older than 60 seconds, or the first price after a feed interruption, is not traded |
 | Stop filled on a price the feed did not show | The live trade is over. A reversal follows only when the feed shows the cross |
 | Recovery | Each order has a tag and is written to `data/crude_live/` before it is sent. Kite's order book decides what happened. No tag is sent twice |
@@ -468,7 +481,7 @@ All rupee amounts use Indian grouping through `rs()`.
 5. **One-minute candles hide the order of prices.** Flagged trades are booked pessimistically, and the true result is unknown.
 6. **False breakouts are expensive.** A stop followed by a failed reversal loses about twice the range plus two sets of costs.
 7. **Thin trading in the mini contract** can produce candles unlike what a live order would get. Volume at entry is recorded.
-8. **The target depends on the program running** in the proposed live design.
+8. **The break-even stop and the target depend on the program running** (section 12).
 9. **Rules change.** Trading hours, charges, API order rules and contract terms were checked only on the date above.
 10. A profitable backtest does not mean live trading will be profitable.
 
@@ -502,7 +515,7 @@ Zerodha, MCX-related and broker pages. `kite.trade` pages block automated readin
 
 ## 16. Phase 2 results on Kite data
 
-**This sample is too small to judge the strategy.** 1 lot, ₹1,00,000 capital, 1 tick slippage per fill, 20 October to 24 December 2026.
+**This sample is too small to judge the strategy.** The table uses the 1:2 target (`--exit target`). 1 lot, ₹1,00,000 capital, 1 tick slippage per fill, 20 October to 24 December 2026.
 
 | Sample | Days | Trades | Win rate | Net P&L | Profit factor |
 |---|---|---|---|---|---|
@@ -516,11 +529,11 @@ The other 28 days use the January 2027 contract before it became the front month
 ./venv/bin/python scripts/backtest_crude_orb.py
 ```
 
-The first command makes read-only calls to Kite and needs a fresh token. Run it before each contract expires. The second works offline and writes `reports/crude_orb/report.html` and `trades.csv`.
+The first command makes read-only calls to Kite and needs a fresh token. Run it before each contract expires. The second works offline and writes `report.html` and `trades.csv` to `reports/crude_orb_breakeven/`, or to `reports/crude_orb/` with `--exit target`.
 
 ### Exit test: Supertrend trail instead of the 1:2 target
 
-Tested on 25 December 2026, not adopted. `profit_exit` stays `target`. The Supertrend (1,1) line replaces only the target: the range stop and single reversal stay, the trail starts on the minute after entry, and a trail exit ends the day. The exit is an intrabar cross of the last finished candle's line. The 1-hour candle was chosen before the run because it is the strategy's timeframe; the others show sensitivity only. All 36 usable days:
+Tested on 25 December 2026, not adopted. The Supertrend (1,1) line replaces only the target: the range stop and single reversal stay, the trail starts on the minute after entry, and a trail exit ends the day. The exit is an intrabar cross of the last finished candle's line. The 1-hour candle was chosen before the run because it is the strategy's timeframe; the others show sensitivity only. All 36 usable days:
 
 | Profit exit | Trades | Win rate | Net P&L | Profit factor | Max drawdown | Net, front month only |
 |---|---|---|---|---|---|---|
@@ -538,7 +551,7 @@ The 60-minute gain of ₹1,980 comes from one day: 2 November 2026 alone adds �
 
 ### Exit test 2: exits that start once the trade is in profit
 
-Tested on 25 December 2026, not adopted. Four exits, fixed before the run. R is the trade's risk (entry fill to range stop). Until the start level is crossed, only the range stop applies. The level for each minute uses only earlier minutes, and an exit at it ends the day.
+Tested on 25 December 2026. `breakeven` was adopted the same day with 9 points instead of 8 (D6). Four exits, fixed before the run. R is the trade's risk (entry fill to range stop). Until the start level is crossed, only the range stop applies. The level for each minute uses only earlier minutes, and an exit at it ends the day.
 
 | Profit exit (`--exit` name) | Trades | Win rate | Net P&L | Profit factor | Max drawdown | Net, front month only | Gain over target without its best day |
 |---|---|---|---|---|---|---|---|
@@ -549,6 +562,8 @@ Tested on 25 December 2026, not adopted. Four exits, fixed before the run. R is 
 | From +1R, Supertrend (10,3) on 15 min (`supertrend_10_3`) | 48 | 29.2% | -₹461 | 0.97 | ₹6,874 | +₹1,700 | -₹470 |
 
 Without its single best trade every row is a loss, and at 3 ticks of slippage every row is a loss too. If each minute's low is assumed to follow its high, `r_trail` falls to -₹1,081; `breakeven` and `lock_trail` do not change. Carry `breakeven` and `r_trail` to the Fyers history; drop Supertrend.
+
+**Chosen setting, 9 points:** 48 trades, 50.0% win rate, +₹1,989, profit factor 1.18, max drawdown ₹5,574; front month only +₹1,560. The extra point turns most break-even exits from a small loss into about zero, which is why the win rate jumps. On TradingView's continuous contract (3-minute candles, 2 November to 24 December 2026) 9 points gave +₹7,897 on 54 trades, against +₹195 for the 1:2 target. Without its two best trades it lost ₹1,606, so this is a choice to test on paper, not proof. The value was picked after seeing these results. In the Python test 15 points or more turned the result into a loss.
 
 **Calendar:** 2026 and 2027 are complete. The 2027 half days come from two matching secondary lists that cite MCX circular MCX/TRD/719/2026, because MCX blocks scripted access to the PDF. Add the 2023 to 2025 holidays before using Fyers history.
 

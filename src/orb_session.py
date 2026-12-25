@@ -42,7 +42,8 @@ def opening_range(df: pd.DataFrame, times: DayTimes, cfg: CrudeOrbSettings) -> t
 
 
 def order_params(cfg: CrudeOrbSettings, slippage: float, **changes) -> OrbParams:
-    return OrbParams(cfg.tick_size, cfg.risk_reward, slippage, cfg.max_entries_per_day, **changes)
+    return OrbParams(cfg.tick_size, cfg.risk_reward, slippage, cfg.max_entries_per_day, profit_exit=cfg.profit_exit, trail_start_r=cfg.trail_start_r,
+                     trail_distance_r=cfg.trail_distance_r, breakeven_points=cfg.breakeven_points, **changes)
 
 
 def supertrend(df: pd.DataFrame, minutes: int, period: int, multiplier: float) -> pd.DataFrame:
@@ -87,9 +88,7 @@ def run_day(session: Session, df: pd.DataFrame | None, cfg: CrudeOrbSettings, sl
         bars = [Bar(*r[:5], trail=r.line, trail_side=r.side) for r in after.itertuples(index=False)]
     else:
         bars = [Bar(*r) for r in after.itertuples(index=False, name=None)]
-    params = order_params(cfg, slippage, profit_exit=cfg.profit_exit, trail_start_r=cfg.trail_start_r,
-                          trail_distance_r=cfg.trail_distance_r, breakeven_points=cfg.breakeven_points)
-    return simulate_day(*rng, bars, times.cutoff, times.square_off, params), rng
+    return simulate_day(*rng, bars, times.cutoff, times.square_off, order_params(cfg, slippage)), rng
 
 
 def trade_rows(found: list[Trade], base: dict, rng: tuple[float, float], session: Session, cfg: CrudeOrbSettings, rates: list[dict]) -> list[dict]:

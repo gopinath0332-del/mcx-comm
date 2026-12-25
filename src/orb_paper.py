@@ -127,7 +127,7 @@ class PaperDay:
             self._start_engine()
             self._feed(silent=True)
             pos = self.engine.pos
-            self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop {inr(pos.stop)}, target {inr(pos.target)}."
+            self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop {inr(pos.stop)}, {_plan(pos, self.cfg)}."
                                          if pos else f"No open paper trade, {len(self.engine.trades)} so far today."))
 
     def on_tick(self, tick: dict, now: datetime) -> None:
@@ -219,7 +219,7 @@ class PaperDay:
 
     def _announce(self, silent: bool = False) -> None:
         for n, t in enumerate(self.engine.trades, 1):
-            for kind, text in (("entry", f"{_side(t)}{' (reversal)' if t.reversal else ''} at {inr(t.entry_fill)}, stop {inr(t.stop)}, target {inr(t.target)}."),
+            for kind, text in (("entry", f"{_side(t)}{' (reversal)' if t.reversal else ''} at {inr(t.entry_fill)}, stop {inr(t.stop)}, {_plan(t, self.cfg)}."),
                                ("exit", f"Exit {_side(t)} at {inr(t.exit_fill)}: {t.exit_reason.replace('_', ' ').lower()}, "
                                         f"{inr(t.points, sign=True)} points, {rs(t.points * self.cfg.lots * self.cfg.barrels_per_lot, sign=True)} before charges.")):
                 if (n, kind) in self._told or (kind == "exit" and not t.exit_time):
@@ -232,6 +232,13 @@ class PaperDay:
 
 def _side(t: Trade) -> str:
     return "LONG" if t.side == LONG else "SHORT"
+
+
+def _plan(t: Trade, cfg: CrudeOrbSettings) -> str:
+    if cfg.profit_exit == "target":
+        return f"target {inr(t.target)}"
+    start = t.entry_fill + t.side * cfg.trail_start_r * abs(t.entry_fill - t.stop)
+    return f"moves to break-even {inr(t.entry_fill + t.side * cfg.breakeven_points)} once price passes {inr(start)}"
 
 
 def _engine(record: dict, times, cfg: CrudeOrbSettings) -> OrbDay:

@@ -13,7 +13,7 @@ from config.settings import get_settings
 from src.mcx_calendar import MCXCalendar
 from src.orb_live import LiveTrader, load_events, unsettled
 from src.orb_paper import FEED_DEAD, FEED_UP, FeedLost, PaperDay, run_evening, save_record
-from tests.test_orb_paper import CFG, CONTRACT, DAY, FakeFeed, FakeKite, at, tick
+from tests.test_orb_paper import CFG, CONTRACT, DAY, HOLD, FakeFeed, FakeKite, at, tick
 
 SYMBOL = CONTRACT["tradingsymbol"]
 SESSION = MCXCalendar().session(DAY)
@@ -118,12 +118,12 @@ class Feed(FakeFeed):
         self.now += timedelta(seconds=seconds)
 
 
-def live_evening(tmp, prices, ex=None, start="16:50:00", hooks=None, entries=True, finish=True):
+def live_evening(tmp, prices, ex=None, start="16:50:00", hooks=None, entries=True, finish=True, cfg=CFG):
     ex, said = ex or Exchange(), []
     feed = Feed([(start, FEED_UP), *((w, tick(w, p) if isinstance(p, int) else p) for w, p in prices)], start, ex, hooks)
     say = lambda text, urgent=False: said.append(("! " if urgent else "") + text)
-    live = LiveTrader(ex, SYMBOL, DAY, CFG, str(tmp / "live"), say, feed.clock, entries, feed.sleep)
-    day = PaperDay(SESSION, CONTRACT, CFG, str(tmp / "paper"), lambda s: None, feed.now)
+    live = LiveTrader(ex, SYMBOL, DAY, cfg, str(tmp / "live"), say, feed.clock, entries, feed.sleep)
+    day = PaperDay(SESSION, CONTRACT, cfg, str(tmp / "paper"), lambda s: None, feed.now)
     run_evening(day, ex, feed, feed.clock, live)
     done = live.finish(at("23:40:00"), at("23:55:00")) if finish else None
     return ex, said, done
@@ -144,6 +144,12 @@ def test_target_turns_the_resting_stop_into_the_exit(tmp_path):
     assert (entry["order_type"], entry["price"], stop["trigger_price"], stop["average_price"]) == ("LIMIT", 5053, 4969, 5070)
     assert done and ex.net == 0 and not unsettled(str(tmp_path / "live"), DAY)
     assert any("1 live trades, about +₹6" in s for s in said) and not any(s.startswith("!") for s in said)
+
+
+def test_break_even_turns_the_resting_stop_into_the_exit(tmp_path):
+    ex, _, done = live_evening(tmp_path, [*BASE, ("18:30:00", 5040), ("19:00:00", 5200), ("19:30:00", 5010), ("20:00:00", 4900)], cfg=HOLD)
+    assert tags(ex) == [("E1", "BUY", "COMPLETE"), ("S1", "SELL", "COMPLETE")]
+    assert ex.book[1]["average_price"] == 5010 and done and ex.net == 0
 
 
 def test_stop_then_reversal_then_square_off(tmp_path):
@@ -261,7 +267,8 @@ def test_a_signal_from_before_the_start_is_not_traded(tmp_path):
     assert ex.book == [] and any("seconds old" in s for s in said)
 
 
-def test_random_faults_never_leave_a_position_or_a_working_order(tmp_path):
+@pytest.mark.parametrize("cfg", [CFG, HOLD], ids=["target", "breakeven"])
+def test_random_faults_never_leave_a_position_or_a_working_order(tmp_path, cfg):
     rnd = random.Random(3)
     for i in range(150):
         faults = {m: [rnd.choice([None, None, None, "before", "after"]) for _ in range(rnd.randint(0, 25))]
@@ -274,7 +281,7 @@ def test_random_faults_never_leave_a_position_or_a_working_order(tmp_path):
             price = max(4850, min(5150, price + rnd.randint(-14, 14)))
             prices.append((f"{t:%H:%M:%S}", price))
             t += timedelta(seconds=rnd.randint(30, 400))
-        ex, said, done = live_evening(tmp_path / str(i), prices, ex)
+        ex, said, done = live_evening(tmp_path / str(i), prices, ex, cfg=cfg)
         assert (ex.net, ex.working(), done) == (0, [], True), (i, tags(ex), said)
         assert ex.peak <= 1 and sum(o["tag"][9] == "E" for o in ex.book) <= 2
 

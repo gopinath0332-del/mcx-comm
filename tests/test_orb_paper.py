@@ -14,7 +14,8 @@ from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, FeedLost, PaperDay, load_re
 
 DAY = date(2026, 12, 28)
 CONTRACT = {"tradingsymbol": "CRUDEOILM27JANFUT", "instrument_token": 1, "expiry": date(2027, 1, 19)}
-CFG = get_crude_orb_settings()
+CFG = get_crude_orb_settings().model_copy(update={"profit_exit": "target"})
+HOLD = CFG.model_copy(update={"profit_exit": "breakeven", "breakeven_points": 9})
 
 
 def at(hhmmss):
@@ -67,10 +68,10 @@ class FakeFeed:
         raise queue.Empty
 
 
-def evening(folder, events, kite=None, start="16:50:00", heartbeat=True, contract=CONTRACT):
+def evening(folder, events, kite=None, start="16:50:00", heartbeat=True, contract=CONTRACT, cfg=CFG):
     said = []
     feed = FakeFeed([(start, FEED_UP), *((w, tick(w, *p) if p[0] else p[1]) for w, *p in events)], start, heartbeat)
-    day = PaperDay(MCXCalendar().session(DAY), contract, CFG, str(folder), said.append, feed.now)
+    day = PaperDay(MCXCalendar().session(DAY), contract, cfg, str(folder), said.append, feed.now)
     run_evening(day, kite or FakeKite(), feed, feed.clock)
     return day, said
 
@@ -91,6 +92,34 @@ def test_stop_reverses_then_square_off_runs_on_the_clock(tmp_path):
     first, second = day.engine.trades
     assert (first.exit_fill, second.side, second.reversal) == (4968, -1, True)
     assert (second.exit_reason, second.exit_time, second.exit_fill) == ("EOD_SQUARE_OFF", at("23:40:00"), 4951)
+
+
+def test_break_even_exit_moves_the_stop_holds_and_ends_the_day(tmp_path):
+    # Entry 5002, risk 32: past 5034 the stop is 5011. Touching 5034 is not enough.
+    touch, _ = evening(tmp_path / "touch", [*WIN[:2], ("18:30:00", 5034), ("19:00:00", 5005)], cfg=HOLD)
+    assert touch.engine.trades[0].exit_reason == "EOD_SQUARE_OFF"
+    day, said = evening(tmp_path / "back", [*WIN[:2], ("18:30:00", 5035), ("19:00:00", 5200), ("19:30:00", 5010), ("20:00:00", 4900)], cfg=HOLD)
+    t, = day.engine.trades
+    assert (t.exit_reason, t.exit_time, t.exit_fill) == ("TRAILING_STOP", at("19:30:00"), 5009)
+    assert any("stop 4,970, moves to break-even 5,011 once price passes 5,034." in s for s in said)
+    short, said = evening(tmp_path / "short", [WIN[0], ("18:05:00", 4969), ("18:30:00", 4935), ("19:00:00", 4960)], cfg=HOLD)
+    assert (short.engine.trades[0].entry_fill, short.engine.trades[0].exit_reason) == (4968, "TRAILING_STOP")
+    assert any("moves to break-even 4,959 once price passes 4,936." in s for s in said)
+
+
+def test_break_even_stop_survives_a_restart(tmp_path):
+    with pytest.raises(FeedLost):
+        evening(tmp_path, [*WIN[:2], ("18:20:00", 5040), ("18:22:00", None, FEED_DEAD)], cfg=HOLD)
+    day, _ = evening(tmp_path, [("18:25:10", 5030), ("19:00:00", 5010)], start="18:25:00", cfg=HOLD)
+    t, = day.engine.trades
+    assert (t.exit_reason, t.exit_time) == ("TRAILING_STOP", at("19:00:00"))
+
+
+def test_shipped_settings_are_accepted_by_the_runner(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(script, "ROOT", str(tmp_path))
+    monkeypatch.setattr("sys.argv", ["paper_crude_orb.py", "--report"])
+    script.main()
+    assert "No finished paper days yet" in capsys.readouterr().out
 
 
 def test_restart_mid_trade_gives_the_same_trade_and_no_repeated_alerts(tmp_path):

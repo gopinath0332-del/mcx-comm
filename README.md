@@ -5,8 +5,9 @@ Opening range breakout (ORB) strategy for MCX Crude Oil Mini futures, using Zero
 ## Strategy in short
 
 - The high and low from 17:00 to 18:00 IST form the range.
-- Buy when price trades above the high, sell short when it trades below the low. The stop is the other side of the range and the target is twice the risk.
-- After a stop-loss, one reversal trade is allowed. After a target, the day is over.
+- Buy when price trades above the high, sell short when it trades below the low. The stop is the other side of the range.
+- Once price has moved in favour by more than the risk (+1R), the stop moves to entry + 9 points and the trade is held. There is no fixed target.
+- After a stop-loss, one reversal trade is allowed. After a break-even exit, the day is over.
 - Last entry one hour before square-off. Square-off 15 minutes before the market closes (23:15 in US summer time, 23:40 otherwise).
 
 Full rules, assumptions and results: [doc/CRUDE_OIL_MINI_ORB_STRATEGY.md](doc/CRUDE_OIL_MINI_ORB_STRATEGY.md).
@@ -25,15 +26,15 @@ The Kite access token comes from `nifty-strike-engine` through `NSE_ENV_PATH`. I
 
 ```bash
 ./venv/bin/python scripts/fetch_crude_data.py      # read-only Kite download to ../backtest-data/crudeoilm-mcx
-./venv/bin/python scripts/backtest_crude_orb.py    # offline, writes reports/crude_orb/
-./venv/bin/python scripts/backtest_crude_orb.py --exit supertrend    # trailing exit instead of the target, writes reports/crude_orb_supertrend/
+./venv/bin/python scripts/backtest_crude_orb.py    # offline, writes reports/crude_orb_breakeven/
+./venv/bin/python scripts/backtest_crude_orb.py --exit target    # the 1:2 target instead of break-even, writes reports/crude_orb/
 ```
 
 Run the download before each contract expires. Kite drops minute data at expiry.
 
 ### On TradingView
 
-[tradingview/crude_oil_mini_orb.pine](tradingview/crude_oil_mini_orb.pine) has the same rules for a longer history. Paste it into the Pine Editor on a 5-minute chart of `MCX:CRUDEOILM1!`. To check it, open the January 2027 contract instead and test 20 October to 24 December 2026. The Python engine on the same 5-minute candles gives 69 trades, -147 points and -₹6,378 with the target, and 68 trades, +609 points and +₹1,249 with break-even (both at the script's 0.044% cost per side).
+[tradingview/crude_oil_mini_orb.pine](tradingview/crude_oil_mini_orb.pine) has the same rules for a longer history. Paste it into the Pine Editor on a 5-minute chart of `MCX:CRUDEOILM1!`. To check it, open the January 2027 contract instead and test 20 October to 24 December 2026. The Python engine on the same 5-minute candles gives 69 trades, -147 points and -₹6,378 with the target, and 68 trades, +609 points and +₹1,249 with break-even at 8 points (both at the script's 0.044% cost per side).
 
 ## Paper trading on the Raspberry Pi
 

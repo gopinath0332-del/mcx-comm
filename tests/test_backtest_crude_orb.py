@@ -30,7 +30,7 @@ WINNER = [(4985, 5003, 4984, 5002), (5002, 5070, 5001, 5060)]
 
 @pytest.fixture
 def cfg():
-    return get_crude_orb_settings()
+    return get_crude_orb_settings().model_copy(update={"profit_exit": "target"})
 
 
 def test_pnl_parts_add_up(cfg):

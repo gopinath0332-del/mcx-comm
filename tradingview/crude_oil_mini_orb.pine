@@ -1,11 +1,12 @@
 //@version=6
-// Crude Oil Mini opening range breakout. Same rules as doc/CRUDE_OIL_MINI_ORB_STRATEGY.md.
+// Crude Oil Mini opening range breakout. With the default settings, same rules as doc/CRUDE_OIL_MINI_ORB_STRATEGY.md.
 // Use on MCX:CRUDEOILM1!, 5-minute chart (1 to 60 minutes work; 1 and 5 keep every clock time exact).
 //
 //  1. Range = high and low from 17:00 to 18:00 IST. Skipped if under 45 of the 60 minutes had candles.
 //  2. From 18:00: buy one tick above the high, sell one tick below the low, inside the candle.
 //  3. Stop = one tick beyond the other side. If the first trade is stopped, it reverses once.
-//  4. Target = 2 x risk from the real fill, and price must trade beyond it. After a target the day is over.
+//  4. Once price passes +1 x risk, the stop moves to break-even (entry + 9 points) and the trade is held. After that exit
+//     the day is over. Other profit exits can be chosen in the settings.
 //  5. No entry or reversal in the last hour before square-off. Square-off 15 minutes before the MCX close,
 //     which is 23:30 while New York is on summer time and 23:55 otherwise.
 //
@@ -25,10 +26,12 @@ strategy("Crude Oil Mini ORB", overlay = true, initial_capital = 100000, slippag
 
 string TZ = "Asia/Kolkata"
 lots       = input.int(1, "Lots (10 barrels each)", minval = 1)
-exitMode   = input.string("Target 1:2", "Profit exit", options = ["Target 1:2", "Break-even at +1R, then hold", "Break-even at +1R, then trail"])
+exitMode   = input.string("Break-even at +1R, then hold", "Profit exit", options = ["Target 1:2", "Break-even at +1R, then hold", "Break-even at +1R, then trail", "Break-even at +1R, then Supertrend"])
 riskReward = input.float(2.0, "Target, times the risk", minval = 0.1, step = 0.5)
-costPoints = input.float(8.0, "Break-even: points above entry", minval = 0)
+costPoints = input.float(9.0, "Break-even: points above entry", minval = 0)
 trailR     = input.float(1.5, "Trail: distance behind best price, times the risk", minval = 0.1, step = 0.5)
+stLength   = input.int(10, "Supertrend: ATR length", minval = 1)
+stFactor   = input.float(3.0, "Supertrend: multiplier", minval = 0.1, step = 0.5)
 allowLong  = input.bool(true, "First trade may be long")
 allowShort = input.bool(true, "First trade may be short")
 
@@ -75,6 +78,8 @@ if today and not today[1]
     thinDays += ready ? 0 : 1
 
 // ---- Orders ----
+[stLine, stDir] = ta.supertrend(stFactor, stLength)     // on the chart's candles; stDir is -1 when the line is below price
+bool useSt = exitMode == "Break-even at +1R, then Supertrend"
 float tick = syminfo.mintick
 // 1 lot = 10 barrels. The big contract cannot be split, so there 1 contract (100 barrels) is traded.
 float qty  = math.max(1, math.round(lots * 10 / syminfo.pointvalue))
@@ -122,8 +127,12 @@ else
                 safe := (best - (fill + side * risk)) * side > 0
             if safe
                 float level = fill + side * costPoints
-                float trail = best - side * risk * trailR
-                if exitMode == "Break-even at +1R, then trail" and (trail - level) * side > 0
+                float trail = level
+                if exitMode == "Break-even at +1R, then trail"
+                    trail := best - side * risk * trailR
+                else if useSt and stDir * side < 0      // only while the line is on the trade's side
+                    trail := stLine
+                if (trail - level) * side > 0
                     trailing := true
                     level := trail
                 stopNow := (side > 0 ? math.ceil(level / tick - 0.000001) - 1 : math.floor(level / tick + 0.000001) + 1) * tick
@@ -143,6 +152,7 @@ plot(ready ? lo : na, "Range low", color.orange, 2, plot.style_linebr)
 plot(safe ? na : stopNow, "Stop", color.red, 1, plot.style_linebr)
 plot(triggerNow, "+1R level", color.fuchsia, 1, plot.style_linebr)
 plot(safe ? stopNow : na, "Break-even or trailing stop", color.fuchsia, 3, plot.style_linebr)
+plot(useSt and pos != 0 ? stLine : na, "Supertrend", color.yellow, 1, plot.style_linebr)
 plotshape(safe and not safe[1], "+1R reached", shape.labeldown, location.abovebar, color.fuchsia, text = "+1R: stop to break-even", textcolor = color.white)
 plot(targetNow, "Target", color.green, 1, plot.style_linebr)
 bgcolor(weekday and time >= rangeStart and barEnd <= rangeEnd ? color.new(color.blue, 90) : na, title = "Range hour")
