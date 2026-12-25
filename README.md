@@ -31,6 +31,10 @@ The Kite access token comes from `nifty-strike-engine` through `NSE_ENV_PATH`. I
 
 Run the download before each contract expires. Kite drops minute data at expiry.
 
+### On TradingView
+
+[tradingview/crude_oil_mini_orb.pine](tradingview/crude_oil_mini_orb.pine) has the same rules for a longer history. Paste it into the Pine Editor on a 5-minute chart of `MCX:CRUDEOILM1!`. To check it, open the January 2027 contract instead and test 20 October to 24 December 2026. The Python engine on the same 5-minute candles gives 69 trades, -147 points and -₹6,378 with the target, and 68 trades, +609 points and +₹1,249 with break-even (both at the script's 0.044% cost per side).
+
 ## Paper trading on the Raspberry Pi
 
 `crude-paper.timer` starts `scripts/paper_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
@@ -77,6 +81,7 @@ Switching the flag off during a trade blocks new entries only. The open trade is
 | `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
 | `data/crude_paper/` | Recorded prices and day records (not in git) |
+| `tradingview/` | The rules as a TradingView strategy |
 | `data/crude_live/` | Record of every live order (not in git) |
 
 The earlier gold strategy was removed on 25 December 2026. Its last version is in git commit `50234a7`.
