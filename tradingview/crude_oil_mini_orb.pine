@@ -25,9 +25,10 @@ strategy("Crude Oil Mini ORB", overlay = true, initial_capital = 100000, slippag
 
 string TZ = "Asia/Kolkata"
 lots       = input.int(1, "Lots (10 barrels each)", minval = 1)
-exitMode   = input.string("Target 1:2", "Profit exit", options = ["Target 1:2", "Break-even at +1R, then hold"])
+exitMode   = input.string("Target 1:2", "Profit exit", options = ["Target 1:2", "Break-even at +1R, then hold", "Break-even at +1R, then trail"])
 riskReward = input.float(2.0, "Target, times the risk", minval = 0.1, step = 0.5)
 costPoints = input.float(8.0, "Break-even: points above entry", minval = 0)
+trailR     = input.float(1.5, "Trail: distance behind best price, times the risk", minval = 0.1, step = 0.5)
 allowLong  = input.bool(true, "First trade may be long")
 allowShort = input.bool(true, "First trade may be short")
 
@@ -105,6 +106,7 @@ else
         float fill  = strategy.position_avg_price
         float other = side > 0 ? lo : hi
         float risk  = math.abs(fill - other)
+        bool  trailing = false      // the trail is tighter than break-even
         stopNow := other - side * tick
         if exitMode == "Target 1:2"
             float raw = (fill + side * risk * riskReward) / tick
@@ -112,19 +114,25 @@ else
         else
             // Candles after the entry candle only: the entry candle's high may be from before the entry.
             int age = bar_index - strategy.opentrades.entry_bar_index(lastOpen)
+            float best = fill
             if age > 0
-                float best = close[age]
+                best := close[age]
                 for i = 0 to age - 1
                     best := side > 0 ? math.max(best, high[i]) : math.min(best, low[i])
                 safe := (best - (fill + side * risk)) * side > 0
             if safe
-                stopNow := fill + side * costPoints - side * tick
+                float level = fill + side * costPoints
+                float trail = best - side * risk * trailR
+                if exitMode == "Break-even at +1R, then trail" and (trail - level) * side > 0
+                    trailing := true
+                    level := trail
+                stopNow := (side > 0 ? math.ceil(level / tick - 0.000001) - 1 : math.floor(level / tick + 0.000001) + 1) * tick
             else
                 triggerNow := fill + side * risk
         bool   reverse = entries == 1 and canEnter and not safe
         string n       = str.tostring(entries)
         strategy.order("Stop " + n, side > 0 ? strategy.short : strategy.long, math.abs(pos) + (reverse ? qty : 0), stop = stopNow,
-             oca_name = "exit " + n, oca_type = strategy.oca.cancel, comment = safe ? "Break-even" : reverse ? "Stop + reverse" : "Stop")
+             oca_name = "exit " + n, oca_type = strategy.oca.cancel, comment = trailing ? "Trail" : safe ? "Break-even" : reverse ? "Stop + reverse" : "Stop")
         if not na(targetNow)
             strategy.order("Target " + n, side > 0 ? strategy.short : strategy.long, math.abs(pos), limit = targetNow,
                  oca_name = "exit " + n, oca_type = strategy.oca.cancel, comment = "Target")
@@ -134,7 +142,7 @@ plot(ready ? hi : na, "Range high", color.teal, 2, plot.style_linebr)
 plot(ready ? lo : na, "Range low", color.orange, 2, plot.style_linebr)
 plot(safe ? na : stopNow, "Stop", color.red, 1, plot.style_linebr)
 plot(triggerNow, "+1R level", color.fuchsia, 1, plot.style_linebr)
-plot(safe ? stopNow : na, "Break-even stop", color.fuchsia, 3, plot.style_linebr)
+plot(safe ? stopNow : na, "Break-even or trailing stop", color.fuchsia, 3, plot.style_linebr)
 plotshape(safe and not safe[1], "+1R reached", shape.labeldown, location.abovebar, color.fuchsia, text = "+1R: stop to break-even", textcolor = color.white)
 plot(targetNow, "Target", color.green, 1, plot.style_linebr)
 bgcolor(weekday and time >= rangeStart and barEnd <= rangeEnd ? color.new(color.blue, 90) : na, title = "Range hour")
