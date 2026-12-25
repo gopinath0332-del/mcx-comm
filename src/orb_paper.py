@@ -5,10 +5,12 @@ Paper trading for the Crude Oil Mini ORB rules on live prices. It only reads pri
 Live trading runs the same way and hands the decisions to src/orb_live.py, the only file with order code.
 
 Every accepted tick is appended to ticks/<date>.csv. Trades are never stored: they are
-always recomputed by replaying that file, which is also how a restart recovers.
+always recomputed by replaying that file, which is also how a restart recovers. The journal file
+is a copy for the trade journal: nothing here reads it.
 
   ticks/<date>.csv    time,price,bid,ask,event     event: "", GAP (feed was down), CLOSE
   days/<date>.json    contract, opening range, status
+  journal/<date>.json the evening's trades as MyTradeJournal entries, written after square-off
   candles/<date>.csv  Kite's 1-minute candles, to run the backtest on the same day
 """
 
@@ -28,6 +30,7 @@ from src.charges import load_rates
 from src.formatting import inr, rs
 from src.logger import get_trade_logger
 from src.mcx_calendar import IST, MCXCalendar, Session
+from src.orb_journal import journal_entry
 from src.orb_session import day_times, opening_range, order_params, run_day, trade_rows, traded_candles
 from src.orb_strategy import LONG, Bar, OrbDay, Trade
 
@@ -47,7 +50,7 @@ class FeedLost(RuntimeError):
 # -- files --------------------------------------------------------------------------
 
 def _path(folder: str, kind: str, day: date) -> str:
-    return os.path.join(folder, kind, f"{day}.{'json' if kind == 'days' else 'csv'}")
+    return os.path.join(folder, kind, f"{day}.{'json' if kind in ('days', 'journal') else 'csv'}")
 
 
 def load_record(folder: str, day: date) -> dict | None:
@@ -58,8 +61,8 @@ def load_record(folder: str, day: date) -> dict | None:
         return json.load(fh)
 
 
-def save_record(folder: str, day: date, record: dict) -> None:
-    path = _path(folder, "days", day)
+def save_record(folder: str, day: date, record: dict | list, kind: str = "days") -> None:
+    path = _path(folder, kind, day)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(record, fh, indent=2)
@@ -200,6 +203,13 @@ class PaperDay:
         save_record(self.folder, self.day, self.record)
         self._file.close()
         return trades
+
+    def save_journal(self) -> list[dict]:
+        """After `close`: write the evening's journal entries and return the trades as table rows."""
+        base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind}
+        rows = trade_rows(self.engine.trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
+        save_record(self.folder, self.day, [journal_entry(r, self.cfg) for r in rows], "journal")
+        return rows
 
     def _write(self, bar: Bar, event: str) -> None:
         self._file.write(f"{bar.t.isoformat()},{bar.c:g},{bar.bid:g},{bar.ask:g},{event}\n")

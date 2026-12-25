@@ -578,7 +578,7 @@ Planned for about three months from 28 December 2026. It uses the same rules cod
 | 16:50 on weekdays | `crude-paper.timer` starts `scripts/paper_crude_orb.py`. It picks the contract from Kite's list with the rule in section 4 |
 | 18:00 | It reads the 17:00 to 17:59 candles from Kite and sets the range |
 | Until square-off | It follows live ticks. Buys fill at the best ask, sells at the best bid |
-| After square-off | It saves the evening's 1-minute candles, rebuilds `reports/crude_orb_paper/report.html` and sends a Discord summary |
+| After square-off | It saves the evening's 1-minute candles, writes the trades to `data/crude_paper/journal/<date>.json`, rebuilds `reports/crude_orb_paper/report.html` and sends the detailed Discord message |
 
 **Recovery:** every price is saved in `data/crude_paper/ticks/`, and trades are recomputed from it. After a crash the run continues where it stopped, and affected trades are flagged `DATA_GAP`. If it first starts after a breakout, the evening is recorded as missed.
 

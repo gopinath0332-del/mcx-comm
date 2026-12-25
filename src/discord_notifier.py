@@ -77,6 +77,10 @@ class DiscordNotifier:
             fields=[("Status", message, False)],
         )
 
+    def report(self, title: str, fields: list[tuple[str, str]]) -> None:
+        """Discord allows 25 fields of 1,024 characters and 6,000 in total."""
+        self._send_embed(title=title, color=_COLOR["info"], fields=[(name, value, False) for name, value in fields])
+
     def stop(self, wait: float = 0) -> None:
         """Signal the background worker to exit; `wait` seconds for queued messages to go out."""
         if self._worker_thread and self._worker_thread.is_alive():

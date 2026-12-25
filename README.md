@@ -40,6 +40,8 @@ Run the download before each contract expires. Kite drops minute data at expiry.
 
 `crude-paper.timer` starts `scripts/paper_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
 
+After square-off it saves the evening's trades in `data/crude_paper/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
+
 ```bash
 ./deploy/setup_pi.sh                                   # first installation, from /home/pi/mcx-comm
 ./restart.sh                                           # start or restart, also after a git pull
@@ -79,9 +81,10 @@ Switching the flag off during a trade blocks new entries only. The open trade is
 | `src/orb_strategy.py` | The rules, shared by backtest and paper trading |
 | `src/orb_session.py` | Day times, opening range, trade table |
 | `src/orb_paper.py` | Live paper trading and restart recovery |
+| `src/orb_journal.py` | Journal entries and the end-of-day Discord message |
 | `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
-| `data/crude_paper/` | Recorded prices and day records (not in git) |
+| `data/crude_paper/` | Recorded prices, day records and journal entries (not in git) |
 | `tradingview/` | The rules as a TradingView strategy |
 | `data/crude_live/` | Record of every live order (not in git) |
 

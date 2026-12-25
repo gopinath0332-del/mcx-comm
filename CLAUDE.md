@@ -20,7 +20,7 @@ MCX Crude Oil Mini opening range breakout: backtest and paper trading on Zerodha
 ## Things that aren't obvious
 
 - `src/orb_strategy.py` is shared by the backtest and paper trading. After changing it, check that the backtest totals change only as intended.
-- Paper trades are not stored. They are recomputed from the recorded ticks, so changing the rules or `settings.yml` changes past paper results.
+- Paper results are recomputed from the recorded ticks, so changing the rules or `settings.yml` changes past paper results. `data/crude_paper/journal/` is a copy written each evening for MyTradeJournal; nothing reads it, and it keeps the old values.
 - Kite fills untraded minutes with flat zero-volume candles; drop them before use.
 - Kite reports `lot_size` 1 for Crude Oil Mini. The 10-barrel multiplier is in `settings.yml`.
 - `config/settings.yml` holds every parameter; `config/settings.py` loads it with pydantic. Add new parameters there, not as constants.

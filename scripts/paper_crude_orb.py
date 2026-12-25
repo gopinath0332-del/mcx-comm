@@ -27,6 +27,7 @@ sys.path.insert(0, ROOT)
 from config.settings import CrudeOrbSettings, get_crude_orb_settings
 from src.formatting import rs
 from src.mcx_calendar import IST, MCXCalendar
+from src.orb_journal import discord_fields
 from src.orb_live import LiveTrader, unsettled
 from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, PaperDay, load_record, results, run_evening,
                            save_candles, save_record)
@@ -103,8 +104,9 @@ def open_feed(secrets, token: int):
     return ticker, feed
 
 
-def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_folder: str = "") -> None:
-    """`say(text, urgent=False)` reports live orders. Without it, only paper trading is possible."""
+def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_folder: str = "", report=None) -> None:
+    """`say(text, urgent=False)` reports live orders. Without it, only paper trading is possible.
+    `report(title, fields)` sends the detailed message after an evening with trades."""
     calendar, now = MCXCalendar(), clock()
     session = calendar.session(now.date())
     times = day_times(session, cfg) if session else None
@@ -162,7 +164,12 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
     except Exception as exc:
         logger.warning("Candles not saved, will retry tomorrow: %s", exc)
     if day.record["status"] == DONE:
-        notify(write_report(folder, cfg, calendar, clock()))
+        rows = day.save_journal()
+        summary = write_report(folder, cfg, calendar, clock())
+        if rows and report:
+            report(f"📒 Paper trades, {day.day:%d %b %Y}", discord_fields(rows, cfg, summary))
+        else:
+            notify(summary)
 
 
 def main() -> None:
@@ -203,10 +210,14 @@ def main() -> None:
         logger.log(logging.ERROR if urgent else logging.INFO, "LIVE: %s", text)
         (notifier.error if urgent else notifier.info)(f"LIVE: {text}")
 
+    def report(title: str, fields: list[tuple[str, str]]) -> None:
+        logger.info("%s\n%s", title, "\n".join(f"{name}\n{value}" for name, value in fields))
+        notifier.report(title, fields)
+
     logger.info("Live orders are %s.", "ON" if secrets.crude_live_order_placement else "off")
 
     try:
-        run(cfg, folder, secrets, notify, say, live_folder)
+        run(cfg, folder, secrets, notify, say, live_folder, report)
     except FeedLost as exc:
         logger.error("Restarting: %s", exc)
         notifier.warning(f"Crude ORB: {exc}. Restarting.")
