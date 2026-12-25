@@ -132,6 +132,7 @@ plot(ready ? lo : na, "Range low", color.orange, 2, plot.style_linebr)
 plot(stopNow, "Stop", color.red, 1, plot.style_linebr)
 plot(targetNow, "Target", color.green, 1, plot.style_linebr)
 bgcolor(weekday and time >= rangeStart and barEnd <= rangeEnd ? color.new(color.blue, 90) : na, title = "Range hour")
+bgcolor(pos > 0 ? color.new(color.green, 80) : pos < 0 ? color.new(color.red, 80) : na, title = "In position: green long, red short")
 
 var table info = table.new(position.top_right, 2, 4, bgcolor = color.new(color.gray, 80))
 if barstate.islast
