@@ -281,7 +281,7 @@ For each eligible day: choose the contract, check data quality, build the range,
 
 | File | Purpose |
 |---|---|
-| `config/settings.yml` (new `crude_orb:` section), `config/settings.py` | All parameters, as project rules require. Gold settings stay unchanged |
+| `config/settings.yml` (new `crude_orb:` section), `config/settings.py` | All parameters, as project rules require. |
 | `config/mcx_calendar.yml`, `src/mcx_calendar.py` | Sessions, holidays, closing times |
 | `config/mcx_charges.yml`, `src/charges.py` | Dated charge rates and the calculation |
 | `src/orb_strategy.py` | Rules only. No data access and no orders, so live trading can share it |
@@ -293,7 +293,7 @@ For each eligible day: choose the contract, check data quality, build the range,
 
 **Reused:** `ContractSelector` (its rule with a cutoff of 3 days equals section 4, but it needs an as-of date and must not use its near-expiry fallback), `build_authenticated_kite`, `get_settings`, `rs()` and `inr()`, and the logger.
 
-**Not reused:** `OrderManager` and `LotSizer`. They assume NRML, ATR sizing and gold, and `OrderManager` treats an order that is still pending as filled.
+**Not reused:** the gold engine's `OrderManager` and `LotSizer` (since removed, last version in commit `50234a7`). They assumed NRML, ATR sizing and gold, and `OrderManager` treated an order that is still pending as filled.
 
 **Tests will cover:** entry on both sides, touch without cross, gap entry, stop, target, each of the three ambiguous-candle rules in section 8, reversal, no trade after a target, the 2-entry limit, rollover at 4 and 3 days, closing time on each switch date, half days, missing candles near the close, charges against the worked example below, and that no position is ever open after the session.
 
@@ -389,11 +389,9 @@ At the deadline, whatever the strategy state:
 
 Zerodha says it has no obligation to square off [S4], so MIS is a backstop and not a guarantee.
 
-### Running next to the gold engine
+### Account and process
 
-- It must be a separate process with its own state file. The gold engine checks prices once an hour by design, and this strategy needs live ticks.
-- The gold engine will not adopt a crude position. On restart it only reports it as an untracked MCX position, which is a harmless alert.
-- Both share one account, so gold can use the margin crude needs. The program checks margin before each entry.
+- The gold engine was removed from this project on 25 December 2026. Other engines on the same account can still use the margin crude needs, so check margin before each entry.
 - Since 1 April 2026, API orders must come from a registered static IP [S19].
 
 ### To verify before live trading
@@ -514,7 +512,7 @@ The first command makes read-only calls to Kite and needs a fresh token. Run it 
 
 ## 17. Paper trading
 
-Planned for about three months from 28 December 2026. It uses the same rules code as the backtest and contains no order code, so `LIVE_ORDER_PLACEMENT` has no effect on it.
+Planned for about three months from 28 December 2026. It uses the same rules code as the backtest and contains no order code, so it cannot place trades.
 
 | Step | What happens |
 |---|---|
@@ -525,6 +523,6 @@ Planned for about three months from 28 December 2026. It uses the same rules cod
 
 **Recovery:** every price is saved in `data/crude_paper/ticks/`, and trades are recomputed from it. After a crash the run continues where it stopped, and affected trades are flagged `DATA_GAP`. If it first starts after a breakout, the evening is recorded as missed.
 
-**Evening-only MCX days:** the morning login of `nifty-strike-engine` skips NSE holidays, so there is no valid Kite token on 10 and 22 March, 14, 15 and 19 April, 17 May and 16 June 2027. On those mornings run `scripts/auto_login.py --force` there. The live gold engine needs that token too.
+**Evening-only MCX days:** the morning login of `nifty-strike-engine` skips NSE holidays, so there is no valid Kite token on 10 and 22 March, 14, 15 and 19 April, 17 May and 16 June 2027. On those mornings run `scripts/auto_login.py --force` there.
 
 **What it can show:** about 60 evenings and roughly 80 trades. That is enough to measure fills and reliability, and only a rough guide to profit. The Fyers backtest is still needed. Paper trading leaves out order delay, partial fills, rejections and margin limits.

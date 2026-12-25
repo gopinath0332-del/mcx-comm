@@ -2,7 +2,7 @@
 scripts/paper_crude_orb.py
 ==========================
 Paper trade the Crude Oil Mini ORB rules for one evening on live Kite prices. Reads prices
-only and cannot place orders, whatever LIVE_ORDER_PLACEMENT says. systemd starts it at 16:50
+only and cannot place orders. systemd starts it at 16:50
 on weekdays; it stops by itself after square-off (deploy/crude-paper.timer).
 
 Usage:
@@ -165,10 +165,10 @@ def main() -> None:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise SystemExit("Another paper run is active.")
-    # Own folder: the gold engine rotates logs/, and logs/trades.log there is its real-money record.
+    # Own folder: logs/trades.log is the trade record of the former gold engine.
     setup_logging(log_dir=os.path.join(ROOT, "logs", "crude_paper"))
     secrets = get_settings()
-    notifier = DiscordNotifier(secrets.discord_webhook_url, live_order_placement=False, name="Crude ORB paper")
+    notifier = DiscordNotifier(secrets.discord_webhook_url, name="Crude ORB paper")
 
     def notify(text: str) -> None:
         logger.info(text)
