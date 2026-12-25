@@ -7,7 +7,7 @@ Backtest the Crude Oil Mini ORB rules (doc/CRUDE_OIL_MINI_ORB_STRATEGY.md) on st
 Usage:
   python scripts/fetch_crude_data.py        # refresh data first (read-only Kite calls)
   python scripts/backtest_crude_orb.py      # writes reports/crude_orb/{report.html,trades.csv}
-  python scripts/backtest_crude_orb.py --exit supertrend    # trail instead of a target, writes reports/crude_orb_supertrend/
+  python scripts/backtest_crude_orb.py --exit r_trail    # another profit exit from EXIT_TESTS, writes reports/crude_orb_r_trail/
 """
 
 from __future__ import annotations
@@ -33,7 +33,24 @@ from src.orb_strategy import select_contract
 
 logger = logging.getLogger("backtest_crude_orb")
 SLIPPAGE_TESTS = (0, 1, 2, 3, 5)
-TRAIL_TESTS = (60, 15, 5, 1)          # Supertrend candle minutes
+
+
+def _supertrend(minutes: int, period: int, multiplier: float, start_r: float) -> dict:
+    return {"profit_exit": "supertrend", "supertrend_minutes": minutes, "supertrend_period": period,
+            "supertrend_multiplier": multiplier, "trail_start_r": start_r}
+
+
+EXIT_TESTS = {      # all values were fixed before their first run
+    "target": {"profit_exit": "target"},
+    "r_trail": {"profit_exit": "r_trail", "trail_start_r": 1.0, "trail_distance_r": 1.0},
+    "breakeven": {"profit_exit": "breakeven", "trail_start_r": 1.0},
+    "lock_trail": {"profit_exit": "r_trail", "trail_start_r": 2.0, "trail_distance_r": 1.0},    # +1R is locked at 1:2
+    "supertrend_10_3": _supertrend(15, 10, 3.0, 1.0),
+    "supertrend": _supertrend(60, 1, 1.0, 0.0),
+    "supertrend_15": _supertrend(15, 1, 1.0, 0.0),
+    "supertrend_5": _supertrend(5, 1, 1.0, 0.0),
+    "supertrend_1": _supertrend(1, 1, 1.0, 0.0),
+}
 
 
 def load_contracts(folder: str) -> list[dict]:
@@ -86,8 +103,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     base, calendar = get_crude_orb_settings(), MCXCalendar()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exit", choices=("target", "supertrend"), default=base.profit_exit)
-    cfg = base.model_copy(update={"profit_exit": parser.parse_args().exit})
+    parser.add_argument("--exit", choices=EXIT_TESTS, help="default: profit_exit in settings.yml")
+    chosen = parser.parse_args().exit
+    cfg = base.model_copy(update=EXIT_TESTS.get(chosen, {}))
+    chosen = chosen or cfg.profit_exit
     folder = os.path.join(ROOT, cfg.data_dir)
     if not os.path.exists(os.path.join(folder, "contracts.csv")):
         raise SystemExit(f"No data in {folder}. Run scripts/fetch_crude_data.py first.")
@@ -101,11 +120,10 @@ def main() -> None:
         t, _ = run_backtest(cfg, contracts, calendar, ticks)
         slippage.append((ticks, metrics(t, cfg.initial_capital), metrics(t[t["front_month"]], cfg.initial_capital)))
 
-    variants = [cfg.model_copy(update={"profit_exit": "target"})]
-    variants += [cfg.model_copy(update={"profit_exit": "supertrend", "supertrend_minutes": m}) for m in TRAIL_TESTS]
+    variants = [base.model_copy(update=changes) for changes in EXIT_TESTS.values()]
     exits = [(exit_name(v), run_backtest(v, contracts, calendar)[0]) for v in variants]
 
-    report_dir = cfg.report_dir + ("" if cfg.profit_exit == "target" else "_supertrend")
+    report_dir = cfg.report_dir + ("" if chosen == "target" else f"_{chosen}")
     out = os.path.join(ROOT, report_dir)
     os.makedirs(out, exist_ok=True)
     trades.to_csv(os.path.join(out, "trades.csv"), index=False)

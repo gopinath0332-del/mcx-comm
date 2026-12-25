@@ -524,6 +524,20 @@ The 60-minute gain of ₹1,980 comes from one day: 2 November 2026 alone adds �
 ./venv/bin/python scripts/backtest_crude_orb.py --exit supertrend    # writes reports/crude_orb_supertrend/
 ```
 
+### Exit test 2: exits that start once the trade is in profit
+
+Tested on 25 December 2026, not adopted. Four exits, fixed before the run. R is the trade's risk (entry fill to range stop). Until the start level is crossed, only the range stop applies. The level for each minute uses only earlier minutes, and an exit at it ends the day.
+
+| Profit exit (`--exit` name) | Trades | Win rate | Net P&L | Profit factor | Max drawdown | Net, front month only | Gain over target without its best day |
+|---|---|---|---|---|---|---|---|
+| Target 1:2 (`target`) | 49 | 34.7% | -₹2,451 | 0.84 | ₹7,096 | +₹1,140 | - |
+| From +1R, trail 1R behind the best price (`r_trail`) | 48 | 47.9% | +₹259 | 1.02 | ₹4,806 | +₹1,030 | +₹1,700 |
+| From +1R, stop at entry + 8 points, then hold (`breakeven`) | 48 | 27.1% | +₹1,859 | 1.16 | ₹5,614 | +₹1,540 | +₹1,850 |
+| From +2R, trail 1R behind the best price (`lock_trail`) | 49 | 34.7% | -₹1,201 | 0.92 | ₹7,096 | +₹2,340 | +₹390 |
+| From +1R, Supertrend (10,3) on 15 min (`supertrend_10_3`) | 48 | 29.2% | -₹461 | 0.97 | ₹6,874 | +₹1,700 | -₹470 |
+
+Without its single best trade every row is a loss, and at 3 ticks of slippage every row is a loss too. If each minute's low is assumed to follow its high, `r_trail` falls to -₹1,081; `breakeven` and `lock_trail` do not change. Carry `breakeven` and `r_trail` to the Fyers history; drop Supertrend.
+
 **Calendar:** 2026 and 2027 are complete. The 2027 half days come from two matching secondary lists that cite MCX circular MCX/TRD/719/2026, because MCX blocks scripted access to the PDF. Add the 2023 to 2025 holidays before using Fyers history.
 
 **Connecting to live trading later:** `src/orb_strategy.py` holds the rules without data or order code, and paper trading (section 17) now runs them on live ticks. Live trading still needs the order handling in section 12 and the checks listed there. None of that is built.

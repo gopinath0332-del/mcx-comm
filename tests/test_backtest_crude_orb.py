@@ -53,7 +53,7 @@ def test_supertrend_values_and_no_look_ahead():
 
 
 def test_supertrend_run_trails_and_reports_without_a_target(cfg):
-    trail = cfg.model_copy(update={"profit_exit": "supertrend", "supertrend_minutes": 1})
+    trail = cfg.model_copy(update={"profit_exit": "supertrend", "supertrend_minutes": 1, "trail_start_r": 0})
     trades, days = run_backtest(trail, [contract("JAN", JAN, {DAY: day_frame(DAY, WINNER + [(5060, 5062, 5058, 5061), (5061, 5061, 5050, 5052)])})], MCXCalendar())
     t = trades.iloc[0]          # third minute 5058-5062: line 5060 - 4 = 5056, first tick beyond it 5055
     assert (t.exit_reason, t.exit_level, len(trades)) == ("TRAILING_STOP", 5055, 1)

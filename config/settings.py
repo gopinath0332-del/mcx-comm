@@ -131,7 +131,10 @@ class CrudeOrbSettings(BaseModel):
     barrels_per_lot: int
     tick_size: float
     risk_reward: float
-    profit_exit: Literal["target", "supertrend"]
+    profit_exit: Literal["target", "supertrend", "r_trail", "breakeven"]
+    trail_start_r: float = Field(ge=0)
+    trail_distance_r: float = Field(gt=0)
+    breakeven_points: float = Field(ge=0)
     supertrend_minutes: int = Field(ge=1, le=60)
     supertrend_period: int = Field(ge=1)
     supertrend_multiplier: float = Field(gt=0)

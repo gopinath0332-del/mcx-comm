@@ -15,7 +15,7 @@ import pandas as pd
 
 from src.formatting import inr, rs
 
-REASONS = {"STOP_LOSS": "Stop-loss", "TAKE_PROFIT": "Take-profit", "TRAILING_STOP": "Supertrend trail", "EOD_SQUARE_OFF": "EOD square-off"}
+REASONS = {"STOP_LOSS": "Stop-loss", "TAKE_PROFIT": "Take-profit", "TRAILING_STOP": "Trailing stop", "EOD_SQUARE_OFF": "EOD square-off"}
 
 
 def _longest(wins: list[bool], value: bool) -> int:
@@ -84,7 +84,12 @@ def _groups(t: pd.DataFrame, key, capital: float, names: dict | None = None) -> 
 def exit_name(cfg) -> str:
     if cfg.profit_exit == "target":
         return f"Target at 1:{cfg.risk_reward:g}"
-    return f"Supertrend ({cfg.supertrend_period},{cfg.supertrend_multiplier:g}) trail, {cfg.supertrend_minutes} min"
+    start = f" from +{cfg.trail_start_r:g}R" if cfg.trail_start_r else ""
+    if cfg.profit_exit == "r_trail":
+        return f"Trail {cfg.trail_distance_r:g}R behind best price{start}"
+    if cfg.profit_exit == "breakeven":
+        return f"Break-even stop{start}, then hold"
+    return f"Supertrend ({cfg.supertrend_period},{cfg.supertrend_multiplier:g}) trail, {cfg.supertrend_minutes} min{start}"
 
 
 def _day(d) -> str:

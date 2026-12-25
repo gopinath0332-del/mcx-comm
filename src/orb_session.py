@@ -81,14 +81,15 @@ def run_day(session: Session, df: pd.DataFrame | None, cfg: CrudeOrbSettings, sl
     if isinstance(rng, str):
         return [], rng
     after = df[df["date"] >= times.end][["date", "open", "high", "low", "close"]]
-    trailing = cfg.profit_exit == "supertrend"
-    if trailing:        # each minute sees the line of the last finished candle only
+    if cfg.profit_exit == "supertrend":        # each minute sees the line of the last finished candle only
         lines = supertrend(df, cfg.supertrend_minutes, cfg.supertrend_period, cfg.supertrend_multiplier)
         after = pd.merge_asof(after, lines, left_on="date", right_on="known")
         bars = [Bar(*r[:5], trail=r.line, trail_side=r.side) for r in after.itertuples(index=False)]
     else:
         bars = [Bar(*r) for r in after.itertuples(index=False, name=None)]
-    return simulate_day(*rng, bars, times.cutoff, times.square_off, order_params(cfg, slippage, trailing=trailing)), rng
+    params = order_params(cfg, slippage, profit_exit=cfg.profit_exit, trail_start_r=cfg.trail_start_r,
+                          trail_distance_r=cfg.trail_distance_r, breakeven_points=cfg.breakeven_points)
+    return simulate_day(*rng, bars, times.cutoff, times.square_off, params), rng
 
 
 def trade_rows(found: list[Trade], base: dict, rng: tuple[float, float], session: Session, cfg: CrudeOrbSettings, rates: list[dict]) -> list[dict]:

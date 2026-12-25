@@ -137,7 +137,7 @@ def test_missing_bars_are_flagged_and_position_still_closed():
 def trail_run(*bars):
     """bars: (ohlc, line, side)"""
     return simulate_day(5000, 4970, [Bar(START + timedelta(minutes=i), *b, trail=line, trail_side=side) for i, (b, line, side) in enumerate(bars)],
-                        CUTOFF, SQUARE_OFF, OrbParams(trailing=True))
+                        CUTOFF, SQUARE_OFF, OrbParams(profit_exit="supertrend"))
 
 
 @pytest.mark.parametrize("bar,line,exit_ref", [
@@ -161,6 +161,28 @@ def test_trail_is_ignored_when_touched_or_against_the_trade_or_looser_than_the_s
     assert trail_run((LONG_ENTRY, 4990, LONG), ((5002, 5003, 4990, 4995), 4998, SHORT))[0].exit_reason == EOD
     a, b = trail_run((LONG_ENTRY, 4960, LONG), ((5002, 5003, 4955, 4958), 4960, LONG))
     assert (a.exit_reason, a.exit_ref, b.side) == (STOP, 4969, SHORT)
+
+
+UP = (5002, 5040, 5001, 5038)       # long from 5002 with risk 32: +1R is 5034
+
+
+@pytest.mark.parametrize("params,bars,expected", [
+    ({"profit_exit": "r_trail"}, [UP, (5038, 5039, 5007, 5010)], (TRAIL, 5007)),               # best 5040, level 5008
+    ({"profit_exit": "r_trail"}, [UP, (5038, 5080, 5030, 5075), (5075, 5076, 5040, 5041)], (TRAIL, 5047)),  # never moves back
+    ({"profit_exit": "r_trail"}, [UP, (5038, 5080, 5030, 5031)], (EOD, 5031)),                 # a bar's own high is not used on it
+    ({"profit_exit": "r_trail"}, [(5002, 5034, 5001, 5030), (5030, 5031, 4990, 4995)], (EOD, 4995)),    # +1R touched, not crossed
+    ({"profit_exit": "r_trail", "trail_start_r": 2.0}, [UP, (5038, 5039, 5007, 5010)], (EOD, 5010)),
+    ({"profit_exit": "r_trail", "trail_start_r": 2.0}, [(5002, 5067, 5001, 5060), (5060, 5061, 5030, 5031)], (TRAIL, 5034)),
+    ({"profit_exit": "breakeven", "breakeven_points": 8}, [UP, (5038, 5200, 5030, 5190), (5190, 5191, 5005, 5006)], (TRAIL, 5009)),
+])
+def test_exits_that_start_in_profit(params, bars, expected):
+    t, = run(LONG_ENTRY, *bars, **{"trail_start_r": 1.0, **params})
+    assert (t.exit_reason, t.exit_ref) == expected
+
+
+def test_short_r_trail():
+    t, = run(SHORT_ENTRY, (4968, 4969, 4930, 4932), (4932, 4963, 4931, 4960), profit_exit="r_trail", trail_start_r=1.0)
+    assert (t.exit_reason, t.exit_ref) == (TRAIL, 4963)     # best 4930 + 32 = 4962
 
 
 def test_no_position_survives_any_random_day():

@@ -12,7 +12,10 @@ crude_orb:
   barrels_per_lot: 10            # Kite reports lot_size 1 (orders are in lots), so the P&L multiplier lives here
   tick_size: 1.0
   risk_reward: 2.0
-  profit_exit: "target"          # "target" (risk_reward) or "supertrend" (trailing, backtest only)
+  profit_exit: "target"          # "target" (risk_reward); backtest only: "supertrend", "r_trail", "breakeven"
+  trail_start_r: 1.0             # those three start after a move of this many times the risk; 0 = from entry
+  trail_distance_r: 1.0          # r_trail: distance behind the best price, in risks
+  breakeven_points: 8            # breakeven: stop at entry plus this, the round-trip cost
   supertrend_minutes: 60         # candle size, the strategy's own 1-hour timeframe
   supertrend_period: 1           # ATR length
   supertrend_multiplier: 1.0

@@ -48,7 +48,10 @@ class OrbParams:
     slippage_ticks: float = 1.0
     max_entries: int = 2
     bar_length: timedelta = timedelta(minutes=1)    # zero for live ticks
-    trailing: bool = False  # exit at the bars' trail line instead of at a target
+    profit_exit: str = "target"     # or "supertrend" (the bars' trail line), "r_trail", "breakeven"
+    trail_start_r: float = 0.0      # these three start after this multiple of the risk; 0 is from entry
+    trail_distance_r: float = 1.0
+    breakeven_points: float = 0.0
 
 
 @dataclass
@@ -161,6 +164,7 @@ class OrbDay:
     def _manage(self, bar: Bar) -> None:
         """A position is open at (or from) the bar's open."""
         pos = self.pos
+        level = self._trail_level(bar)      # before this bar's own high and low are seen
         self._track(pos, bar)
         opposite = -pos.side
         if self._beyond(bar.o, pos.stop, opposite):         # gap through the stop
@@ -168,7 +172,7 @@ class OrbDay:
             if self.pos:                                    # reversal is live from the open
                 self._manage(bar)
             return
-        if self._trailed(bar):
+        if self._trailed(bar, level):
             return
         if self._beyond(bar.o, pos.target, pos.side):       # gap through the target
             self._exit(bar.t, pos.target, TARGET)
@@ -197,16 +201,29 @@ class OrbDay:
         else:
             self._check_target(bar)
 
-    def _trailed(self, bar: Bar) -> bool:
-        """Exit at the trail line. It counts from the bar after entry, and only while tighter than the stop."""
+    def _trail_level(self, bar: Bar) -> float | None:
+        """Where the profit is protected during `bar`, from what was known at its open. None before trailing starts."""
+        pos, p = self.pos, self.p
+        if p.profit_exit == "target" or bar.t <= pos.entry_time:
+            return None
+        risk = abs(pos.entry_fill - pos.stop)
+        if p.trail_start_r and not self._beyond(pos.best, pos.entry_fill + pos.side * p.trail_start_r * risk, pos.side):
+            return None
+        if p.profit_exit == "r_trail":
+            return pos.best - pos.side * p.trail_distance_r * risk
+        if p.profit_exit == "breakeven":
+            return pos.entry_fill + pos.side * p.breakeven_points
+        # Supertrend counts only on the trade's side and while tighter than the stop
+        return bar.trail if bar.trail_side == pos.side and self._beyond(bar.trail, pos.stop, pos.side) else None
+
+    def _trailed(self, bar: Bar, level: float | None) -> bool:
         pos, opposite = self.pos, -self.pos.side
-        if (not self.p.trailing or bar.t <= pos.entry_time or bar.trail_side != pos.side
-                or not self._beyond(bar.trail, pos.stop, pos.side) or not self._crossed(bar, bar.trail, opposite)):
+        if level is None or not self._crossed(bar, level, opposite):
             return False
-        if self._beyond(bar.o, bar.trail, opposite):
+        if self._beyond(bar.o, level, opposite):
             ref = bar.o
-        else:                               # first tick strictly beyond the line, which can lie between ticks
-            steps = bar.trail / self.p.tick
+        else:                               # first tick strictly beyond the level, which can lie between ticks
+            steps = level / self.p.tick
             ref = (math.ceil(steps) - 1 if pos.side == LONG else math.floor(steps) + 1) * self.p.tick
         self._exit(bar.t, ref, TRAIL)
         return True
@@ -240,7 +257,7 @@ class OrbDay:
     def _enter(self, side: int, bar: Bar, ref: float, reversal: bool = False) -> Trade:
         fill = self._fill(side, ref)
         stop = self._boundary(-side)
-        if self.p.trailing:
+        if self.p.profit_exit != "target":
             target = side * math.inf
         else:
             raw = fill + side * abs(fill - stop) * self.p.risk_reward
