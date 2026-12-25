@@ -1,27 +1,29 @@
 # CLAUDE.md
 
-Live trading engine for MCX GOLDPETAL futures on Zerodha Kite. It is a Python port of `pine/gold.pine`. Strategy, config and layout are in `README.md`; read it first.
+MCX Crude Oil Mini opening range breakout: backtest and paper trading on Zerodha Kite prices. Rules and decisions are in `doc/CRUDE_OIL_MINI_ORB_STRATEGY.md`, layout and commands in `README.md`; read them first. The old gold engine was removed (last version: commit `50234a7`).
 
 ## Commands
 
 - Tests: `./venv/bin/python -m pytest -q` (all offline, about 1 s). Run them after every change.
-- Run the engine: `./venv/bin/python main.py`. It talks to the real broker, so don't start it unless asked.
-- On the Pi it runs as the systemd unit `mcx-comm` (`restart.sh`, `stop.sh`, `deploy/`).
+- Backtest: `./venv/bin/python scripts/backtest_crude_orb.py` (offline).
+- `scripts/fetch_crude_data.py` and `scripts/paper_crude_orb.py` make read-only calls to Kite, except that the second sends orders when the live flag is on.
+- On the Pi, `crude-paper.timer` runs paper trading on weekday evenings.
 
-## Real money: hard rules
+## Hard rules
 
-- `LIVE_ORDER_PLACEMENT=true` in `.env` places real MCX orders. Never change it, and never run anything that calls Kite order APIs, unless the user asks.
-- These scripts hit the live Kite API: `scripts/verify_live_pipeline.py` and `scripts/check_last_signals.py`. `scripts/sync_state.py --set/--clear` rewrites the live position state. Ask before running them.
-- `data/state.json` is the crash-recovery record of the open position. Never delete or hand-edit it. `logs/trades.log` is the trade audit trail.
+- Order code lives only in `src/orb_live.py`, added on the user's request on 25 December 2026. It runs only with `CRUDE_LIVE_ORDER_PLACEMENT=true` in `.env`. Never switch that on, and never call Kite order APIs yourself: tests use a fake exchange.
+- Never go back to the name `LIVE_ORDER_PLACEMENT`: the gold engine used it, and an old `.env` may still say true.
 - Never read out or print `.env`. The access token is borrowed from the `nifty-strike-engine` `.env` (`NSE_ENV_PATH`) and is never generated here.
+- `data/crude_paper/` is the only record of paper trading and `data/crude_live/` of live orders. Neither can be recreated. Never delete or edit them.
+- `data/state.json` and `logs/trades.log`, where they still exist, are the old gold engine's position and trade records. Never delete or edit them.
 
 ## Things that aren't obvious
 
-- Signals are computed on the **GOLD** back-adjusted continuous series (`signal_instrument_prefix`, `stitch_back_adjusted_candles` in `src/candle_builder.py`). Orders go to the **GOLDPETAL** contract (`instrument_prefix`). Don't mix them up.
-- Indicators run on Heikin-Ashi candles built from 1H OHLC, not raw candles. Any change to the strategy logic must still match `pine/gold.pine` bar for bar.
-- `config/settings.yml` holds every non-secret parameter; `config/settings.py` loads it with pydantic. Add new parameters there, not as constants.
-- The engine polls REST once an hour. There is no WebSocket, and that is deliberate.
-- The expiry guard force-exits about 8 days before expiry to avoid MCX physical-delivery tender.
+- `src/orb_strategy.py` is shared by the backtest and paper trading. After changing it, check that the backtest totals change only as intended.
+- Paper results are recomputed from the recorded ticks, so changing the rules or `settings.yml` changes past paper results. `data/crude_paper/journal/` is a copy written each evening for MyTradeJournal; nothing reads it, and it keeps the old values.
+- Kite fills untraded minutes with flat zero-volume candles; drop them before use.
+- Kite reports `lot_size` 1 for Crude Oil Mini. The 10-barrel multiplier is in `settings.yml`.
+- `config/settings.yml` holds every parameter; `config/settings.py` loads it with pydantic. Add new parameters there, not as constants.
 
 ## Conventions
 

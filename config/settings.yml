@@ -1,50 +1,36 @@
 # ============================================================
-# mcx-comm — Strategy Configuration
+# mcx-comm: Crude Oil Mini opening range breakout (ORB)
 # Single source of truth for all non-secret parameters.
-# Secrets (API keys, tokens, webhook URL) → .env
+# Rules: doc/CRUDE_OIL_MINI_ORB_STRATEGY.md. Secrets -> .env
 # ============================================================
-
-strategy:
-  name: "GoldTrendFilter"
-  instrument_prefix: "MCX:GOLDPETAL"         # execution contract prefix
-  signal_instrument_prefix: "MCX:GOLD"     # signal feed prefix (GOLD1! B-ADJ)
-
-trade:
-  capital: 200000           # Fixed capital in INR (₹2,00,000)
-  base_risk_pct: 2.0        # Risk per trade as % of capital
-  lot_multiplier: 1         # Units per lot — GOLDPETAL = 1 gram/lot
-  mode: "Both"              # Long | Short | Both
-  max_lots: null            # Optional cap (null = uncapped / risk-formula driven)
-
-indicators:
-  enter_channel: 20         # Donchian enter channel period (highest high lookback)
-  exit_channel: 10          # Donchian exit channel period (lowest low lookback)
-  ema_length: 200           # EMA period for trend filter
-  atr_period: 20            # ATR period (EMA of True Range)
-  atr_trail_multiplier: 2.0 # ATR multiplier for Trailing Stop Loss
-  min_long_days: 0          # Minimum days long held before short entry allowed (0 = disabled)
-
-skip_opening_candles:
-  enabled: true             # Skip first N candles of each MCX session
-  bars_to_skip: 2           # Skip first 2 candles (09:00 and 10:00 on 1H)
-
-timing:
-  candle_interval_minutes: 60  # 1 Hour candles
-  market_open: "09:00"
-  market_close: "23:30"
-  entry_cutoff: "22:00"        # Stop new entries at 22:00 IST
-  eod_exit: null               # Force-close at EOD (set null/disabled for multi-day swing trading; or "HH:MM" e.g. "23:25" for intraday)
-  enforce_market_hours: true
-  warmup_candles: 900          # ~90 calendar days of 1H history for EMA(200) / HA / ATR warm-up
-
-expiry_guard:
-  enabled: true
-  tender_period_days: 5        # MCX physical delivery tender period (5 trading days before expiry)
-  tender_buffer_days: 3        # Safety buffer before tender period begins (total 8 days before expiry)
-
-heartbeat:
-  enabled: true
-  time: "14:00"                # Midday health ping (HH:MM IST) for daemon reassurance
-
-logging:
-  level: "INFO"
+crude_orb:
+  instrument: "CRUDEOILM"
+  range_start: "17:00"
+  range_end: "18:00"
+  max_entries_per_day: 2
+  lots: 1
+  barrels_per_lot: 10            # Kite reports lot_size 1 (orders are in lots), so the P&L multiplier lives here
+  tick_size: 1.0
+  risk_reward: 2.0
+  profit_exit: "breakeven"       # or "target" (risk_reward); backtest only: "supertrend", "r_trail"
+  trail_start_r: 1.0             # every exit but "target" starts after a move of this many times the risk; 0 = from entry
+  trail_distance_r: 1.0          # r_trail: distance behind the best price, in risks
+  breakeven_points: 9            # breakeven: stop this far beyond the entry, about the round-trip cost
+  supertrend_minutes: 60         # candle size, the strategy's own 1-hour timeframe
+  supertrend_period: 1           # ATR length
+  supertrend_multiplier: 1.0
+  slippage_ticks: 1              # per fill
+  square_off_minutes_before_close: 15
+  entry_cutoff_minutes_before_square_off: 60
+  rollover_days: 3               # trade a contract only with more than this many days to expiry
+  initial_capital: 100000
+  min_traded_range_minutes: 45   # skip a day if fewer range minutes had trades
+  allow_far_month: true          # without front-month data, use the next contract that has data (tagged)
+  data_dir: "../backtest-data/crudeoilm-mcx"
+  report_dir: "reports/crude_orb"
+  paper_dir: "data/crude_paper"            # recorded ticks and day records of paper trading
+  paper_report_dir: "reports/crude_orb_paper"
+  # Live orders are switched on in .env with CRUDE_LIVE_ORDER_PLACEMENT, not here
+  live_dir: "data/crude_live"              # record of every live order, one file per day
+  live_price_protection_pct: 1.0           # limit orders may fill this much worse than the current price
+  live_max_signal_age_seconds: 60          # an older entry signal is skipped

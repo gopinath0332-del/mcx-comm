@@ -1,0 +1,19 @@
+# MCX non-agri futures charges at Zerodha, by start date (fractions of traded value).
+# Source: zerodha.com/charges, checked 2026-12-25. Only the transaction charge change of
+# 2024-10-01 is verified; earlier values of the other rates are assumed unchanged.
+- from: 2023-01-01
+  brokerage_pct: 0.0003       # per executed order, capped below
+  brokerage_cap: 20.0
+  transaction: 0.000026       # both sides
+  sebi: 0.000001              # both sides, Rs 10 per crore
+  ctt: 0.0001                 # sell side
+  stamp: 0.00002              # buy side
+  gst: 0.18                   # on brokerage + transaction + sebi
+- from: 2024-10-01
+  brokerage_pct: 0.0003
+  brokerage_cap: 20.0
+  transaction: 0.000021
+  sebi: 0.000001
+  ctt: 0.0001
+  stamp: 0.00002
+  gst: 0.18

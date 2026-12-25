@@ -1,0 +1,529 @@
+# Crude Oil Mini – Opening Range Breakout (ORB) Strategy Development & Backtesting
+
+I want to develop and backtest an automated trading strategy for **MCX Crude Oil Mini Futures** using Python.
+
+Before writing or modifying any code, thoroughly understand the existing project structure, coding conventions, data storage conventions, and available utilities.
+
+My requirement is to develop a reliable, realistic backtesting system that can eventually be used for live trading through Zerodha.
+
+## IMPORTANT: Two-Phase Development Process
+
+Development must happen in two separate phases.
+
+### Phase 1 – Strategy Documentation and Design (NO CODING)
+
+Before implementing anything:
+
+1. Inspect the existing project structure and understand its architecture.
+2. Identify existing data sources, utilities, backtesting engines, broker integrations, and common folders.
+3. Analyze my strategy rules in detail.
+4. Identify ambiguities, edge cases, execution challenges, and potential issues.
+5. Evaluate whether Zerodha supports the required order types for managing stop-loss and take-profit orders directly at the broker.
+6. Explain how historical data will be obtained and how intrabar candle-cross events will be simulated.
+7. Explain how brokerage, exchange charges, taxes, slippage, and other applicable trading costs will be calculated.
+
+Create a detailed strategy document named:
+
+`CRUDE_OIL_MINI_ORB_STRATEGY.md`
+
+The document must include:
+
+- Strategy overview.
+- Entry and exit rules.
+- Trading session and timezone.
+- Futures contract selection and rollover methodology.
+- Position sizing.
+- Stop-loss and take-profit calculations.
+- Intrabar execution logic.
+- Handling of multiple signals and reversals.
+- Historical data requirements.
+- Backtesting methodology.
+- Trading costs and charges.
+- Zerodha order execution architecture.
+- Edge cases and assumptions.
+- Performance metrics to be generated.
+- Potential limitations and risks.
+
+**STOP AFTER CREATING THE DOCUMENT.**
+
+Do not implement the strategy, modify existing code, or start the backtest.
+
+Present the document and summarize the important design decisions. Wait for my explicit approval before proceeding to Phase 2.
+
+---
+
+# Phase 2 – Implementation and Backtesting
+
+Start this phase only after I approve the strategy document.
+
+## 1. Strategy Configuration
+
+Make the strategy configurable rather than hardcoding parameters.
+
+Initial configuration:
+
+| Parameter | Value |
+|---|---|
+| Strategy | Opening Range Breakout |
+| Instrument | MCX Crude Oil Mini Futures |
+| Timeframe | 1 Hour |
+| Timezone | Asia/Kolkata (IST) |
+| ORB Start | 17:00 IST |
+| ORB End | 18:00 IST |
+| Maximum Trades Per Day | 2 |
+| Direction | Long and Short |
+| Position Size | 1 Lot |
+| Risk/Reward | 1:2 |
+| Execution Mode | Intrabar candle-cross |
+| Stop-Loss Mode | Intrabar candle-cross |
+| Take-Profit Mode | Intrabar candle-cross |
+
+## 2. Opening Range Calculation
+
+The opening range is calculated using the 1-hour candle from 17:00 to 18:00 IST.
+
+- ORB High = High of the 17:00–18:00 candle.
+- ORB Low = Low of the 17:00–18:00 candle.
+
+The opening range must be finalized only after the 18:00 candle completes.
+
+No trades should be initiated before the opening range is finalized.
+
+## 3. Entry Conditions
+
+### Long Entry
+
+Enter LONG when market price crosses above ORB High.
+
+Condition:
+
+`Price crosses above ORB High`
+
+Important:
+- Do not wait for candle close.
+- Entry must happen when the price first crosses the ORB High.
+- Use intrabar execution simulation during backtesting.
+
+### Short Entry
+
+Enter SHORT when market price crosses below ORB Low.
+
+Condition:
+
+`Price crosses below ORB Low`
+
+Important:
+- Do not wait for candle close.
+- Entry must happen when the price first crosses the ORB Low.
+- Use intrabar execution simulation during backtesting.
+
+### Important: First Breakout Determines Direction
+
+A candle can potentially cross both ORB High and ORB Low.
+
+In that situation, determine which level was crossed first using intrabar data.
+
+The first crossed level determines the entry direction.
+
+Do not assume that the candle high or low tells us which level was crossed first.
+
+If historical data does not contain sufficient intrabar information, clearly identify this limitation instead of inventing the execution sequence.
+
+## 4. Stop-Loss Rules
+
+Stop-loss is based on the opposite ORB boundary.
+
+LONG:
+- Stop-loss = ORB Low.
+
+SHORT:
+- Stop-loss = ORB High.
+
+Stop-loss execution must use candle-cross logic, not candle-close logic.
+
+Once the stop-loss level is crossed, the position must be exited.
+
+## 5. Take-Profit Rules
+
+Risk/reward ratio = 1:2.
+
+Calculate the initial risk based on the entry price and stop-loss distance.
+
+LONG:
+
+- Risk = Entry Price - Stop-Loss.
+- Target = Entry Price + (Risk × 2).
+
+SHORT:
+
+- Risk = Stop-Loss - Entry Price.
+- Target = Entry Price - (Risk × 2).
+
+Example:
+
+LONG:
+- Entry = 5,000
+- Stop-loss = 4,970
+- Risk = 30 points
+- Target = 5,060
+
+SHORT:
+- Entry = 5,000
+- Stop-loss = 5,030
+- Risk = 30 points
+- Target = 4,940
+
+Take-profit execution must also use candle-cross logic.
+
+Exit immediately when the target price is crossed.
+
+## 6. Trade Reversal Logic
+
+This is an important requirement.
+
+The strategy should support reversing direction after a stop-loss.
+
+Example:
+
+1. Price breaks below ORB Low.
+2. Enter SHORT.
+3. Price reverses upward.
+4. Price crosses ORB High.
+5. If the SHORT position is still open, exit it according to its stop-loss rules.
+6. Enter LONG after the short position is closed, provided the daily trade limit permits it.
+
+However, if the short position exits through take-profit, do not automatically enter a long position just because the market subsequently crosses ORB High. A new entry must follow the strategy's defined signal rules.
+
+Maintain a maximum of two entries per trading day, including reversal entries.
+
+Define clearly how the daily trade limit applies to entry attempts, successful entries, and reversals.
+
+## 7. Futures Contract Selection and Rollover
+
+Instrument: MCX Crude Oil Mini Futures.
+
+Contract selection:
+
+- Select the current-month futures contract.
+- If the current contract has three or fewer calendar days remaining before expiry, switch to the next-month contract.
+- Ensure the correct contract expiry is obtained from Zerodha instrument data.
+- Do not use continuous futures prices directly for actual trade execution.
+- Handle contract changes without creating artificial price jumps or incorrect signals.
+
+Document and implement the rollover methodology carefully.
+
+## 8. Historical Data Acquisition
+
+Use Zerodha Kite Connect historical data wherever possible.
+
+Before downloading anything:
+
+1. Check whether the required historical data already exists in the project's common data folder.
+2. Reuse existing data if it is complete and valid.
+3. Identify missing dates or intervals.
+4. Download only the missing data from Zerodha.
+5. Save the downloaded data in the project's existing common folder.
+6. Avoid unnecessary duplicate downloads.
+
+Use the actual Crude Oil Mini futures contracts and their historical instrument tokens.
+
+### Historical Data Resolution
+
+The strategy uses 1-hour candles, but entry and exit depend on which price level is crossed first.
+
+Therefore, investigate whether 1-minute historical data is available and sufficient.
+
+Prefer using:
+- 1-minute data to reconstruct intrabar price movement.
+- 1-hour data to calculate the ORB and other strategy conditions.
+
+If available, use finer-resolution data for more accurate execution simulation.
+
+Clearly document the limitations of using 1-minute candles instead of tick-level data.
+
+Do not claim exact tick-level execution when only OHLC data is available.
+
+## 9. Intrabar Backtesting Engine
+
+This is one of the most important parts of the implementation.
+
+The backtest must not simply evaluate 1-hour candle closing prices.
+
+It must simulate the sequence of price movements within each 1-hour candle using the finest available historical data.
+
+Requirements:
+
+- Identify the first breakout direction.
+- Identify stop-loss and target hits.
+- Handle candles that cross multiple levels.
+- Resolve entry and exit ordering.
+- Avoid look-ahead bias.
+- Avoid using future candle information.
+- Apply realistic execution prices.
+- Handle gaps through stop-loss or target levels appropriately.
+
+If available data cannot establish the order in which multiple levels were crossed, use a conservative execution assumption and flag the affected trade.
+
+Keep the execution engine modular so tick-level data can be supported later.
+
+## 10. Zerodha Live Order Management
+
+Investigate whether stop-loss and take-profit can be managed directly at Zerodha rather than continuously monitored by the Python application.
+
+My preference:
+
+- Python application identifies the entry signal.
+- Python application places the entry order.
+- Once the entry is filled, place the protective stop-loss order at Zerodha.
+- Place the take-profit order at Zerodha if supported through an appropriate order-management mechanism.
+- Ensure only one exit order can execute for a position.
+- Cancel the remaining exit order when the other exit executes.
+- Handle partial fills, rejected orders, and order modifications.
+
+Investigate suitable Zerodha-supported order types and APIs.
+
+Do not assume that Zerodha supports native OCO/bracket orders for this instrument or API.
+
+If native OCO is unavailable, explain the safest alternative architecture, including how the application should monitor and cancel the opposite exit order.
+
+Document the differences between backtest execution and live execution.
+
+## 11. Trading Charges and Costs
+
+The backtest must include realistic trading costs.
+
+Include all applicable costs for MCX Crude Oil Mini:
+
+- Zerodha brokerage.
+- Exchange transaction charges.
+- SEBI charges.
+- GST.
+- MCX commodity CTT.
+- Stamp duty.
+- Any other applicable statutory charges.
+
+Use the applicable historical or current rate structure as appropriate.
+
+Do not assume that all charges are calculated on the same basis.
+
+Account for brokerage per executed order and statutory charges according to their respective calculation bases.
+
+Include slippage as a configurable parameter.
+
+Clearly separate:
+- Gross P&L.
+- Brokerage.
+- Exchange and statutory charges.
+- Slippage.
+- Net P&L.
+
+Use actual contract lot sizes and tick sizes based on the instrument master for each contract.
+
+Do not hardcode the lot size if it changes.
+
+## 12. Backtest Performance Metrics
+
+Generate a comprehensive performance report.
+
+Include:
+
+### Overall Performance
+- Initial capital.
+- Total trades.
+- Winning trades.
+- Losing trades.
+- Win rate.
+- Gross profit.
+- Gross loss.
+- Net profit after charges.
+- Total charges.
+- Total points traded.
+- Average points per trade.
+- Profit factor.
+- Maximum drawdown.
+- Maximum consecutive wins.
+- Maximum consecutive losses.
+- Average winning trade.
+- Average losing trade.
+- Largest winning trade.
+- Largest losing trade.
+- Expectancy per trade.
+
+### Directional Analysis
+- Long trades performance.
+- Short trades performance.
+- Long vs Short win rate.
+- Long vs Short net P&L.
+
+### Additional Analysis
+- Monthly performance.
+- Yearly performance.
+- Contract-wise performance.
+- Maximum drawdown period.
+- Daily trade count.
+- Performance by first breakout direction.
+- Stop-loss exits vs take-profit exits.
+- Reversal trade performance.
+- Trading charges as a percentage of gross profit.
+
+## 13. HTML Backtest Report
+
+Generate a professional, self-contained HTML report.
+
+The report should be easy to read in a browser.
+
+Include:
+
+1. Strategy configuration.
+2. Backtest date range.
+3. Overall performance summary.
+4. Equity curve.
+5. Drawdown chart.
+6. Monthly P&L chart.
+7. Long vs Short comparison.
+8. Trade-by-trade history.
+9. Entry and exit timestamps.
+10. Entry and exit prices.
+11. Stop-loss and target prices.
+12. Points gained/lost.
+13. Gross P&L.
+14. Charges breakdown.
+15. Net P&L.
+16. Exit reason.
+17. Futures contract traded.
+18. Data quality and execution assumptions.
+
+Use interactive charts if practical.
+
+The HTML report should be self-contained, preferably with embedded chart libraries or locally bundled assets, so it can be opened without running the Python application or depending on an external server.
+
+Save the final report in the project's designated reports folder.
+
+Also save the underlying trade-level backtest results as CSV for further analysis.
+
+## 14. Code Quality and Architecture
+
+- Follow existing project conventions.
+- Keep strategy logic separate from data acquisition.
+- Keep backtesting and live execution separate.
+- Make strategy parameters configurable.
+- Reuse existing common utilities.
+- Add meaningful logging.
+- Handle missing and invalid historical data.
+- Avoid look-ahead bias.
+- Add unit tests for entry, exit, reversal, rollover, and trade-limit logic.
+- Do not break existing strategies or functionality.
+
+## 15. Final Deliverables
+
+After implementation, provide:
+
+1. Strategy document.
+2. Modified/new source files.
+3. Historical data downloaded and stored in the common folder.
+4. Backtest trade history CSV.
+5. HTML backtest report.
+6. Unit test results.
+7. Summary of assumptions and limitations.
+8. Instructions for running the backtest.
+9. Explanation of how the strategy can be connected to Zerodha for live trading.
+
+**Most important:** First complete Phase 1 and wait for my approval. Do not jump directly into coding or backtesting.
+
+
+## 16. Mandatory Intraday Trading – End-of-Day Square-Off
+
+This is a strictly intraday strategy.
+
+**No positions must be carried overnight under any circumstances. Every open position must be closed on the same trading day.**
+
+### 16.1 Dynamic MCX Market Closing Time
+
+MCX trading hours vary depending on the period of the year and applicable exchange circulars.
+
+For example:
+- During some months, trading closes at 23:30 IST.
+- During other months, trading closes at 23:50 IST.
+
+Do not hardcode a fixed market closing time.
+
+The application must dynamically identify the applicable MCX closing time for each trading date.
+
+Investigate reliable sources for obtaining the official MCX trading schedule, including:
+- MCX trading holiday calendar.
+- MCX circulars announcing changes to trading hours.
+- Seasonal trading-hour changes.
+- Special trading sessions.
+
+Maintain a trading calendar that can be updated when MCX announces revised timings.
+
+If automatic retrieval is unavailable, support a configurable trading calendar with explicit closing times.
+
+### 16.2 Mandatory EOD Square-Off
+
+For every trading day:
+
+1. Identify the official MCX closing time.
+2. Calculate a configurable square-off buffer before market close.
+3. Stop accepting new entries before the square-off period.
+4. Close any open position before the exchange closes.
+5. Cancel all remaining pending entry, stop-loss, and take-profit orders.
+6. Verify that the position quantity is zero.
+7. Confirm that no overnight position remains.
+
+Example:
+
+If MCX closes at 23:30 IST:
+- Square-off deadline: 23:25 IST (5-minute configurable buffer).
+
+If MCX closes at 23:50 IST:
+- Square-off deadline: 23:45 IST.
+
+The application must determine these times automatically from the applicable trading calendar.
+
+### 16.3 EOD Execution Priority
+
+EOD square-off must take priority over normal strategy logic.
+
+At the square-off deadline:
+
+- Do not wait for stop-loss or take-profit.
+- Cancel existing protective orders.
+- Submit an appropriate market square-off order.
+- Handle partial fills and rejected orders.
+- Reconcile the actual broker position.
+- Retry or escalate if the position is not fully closed.
+
+Never assume that submitting an exit order means the position is closed. Verify execution through Zerodha order and position data.
+
+### 16.4 Backtesting Requirements
+
+The backtesting engine must reproduce the same EOD behavior.
+
+- Force-close every open position at the configured square-off time.
+- Use the last available executable market price before the deadline.
+- Include applicable slippage and trading charges.
+- Mark the exit reason as `EOD_SQUARE_OFF`.
+- Do not allow any position to continue into the next trading session.
+
+Include EOD square-off statistics in the HTML report:
+- Number of EOD square-offs.
+- EOD square-off P&L.
+- Average EOD square-off P&L.
+- Maximum adverse and favorable movement before square-off.
+- Percentage of trades exited by SL, TP, and EOD.
+
+### 16.5 Trading-Day and Session Handling
+
+Clearly define the trading date using the MCX trading session, not simply the calendar date.
+
+Handle:
+- Sessions crossing midnight.
+- Weekends and exchange holidays.
+- Special trading sessions.
+- Changes in official market closing times.
+- Missing historical candles near market close.
+
+Add unit tests to verify that no position remains open after the trading session ends.
+
+**Non-negotiable rule: The strategy must never carry an open position overnight.**

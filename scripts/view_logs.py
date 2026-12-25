@@ -19,7 +19,7 @@ import sys
 import time
 
 LOG_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "logs")
+    os.path.join(os.path.dirname(__file__), "..", "logs", "crude_paper")
 )
 
 
@@ -66,15 +66,15 @@ def colorize(text: str) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MCX Gold Engine Log Viewer")
+    parser = argparse.ArgumentParser(description="Paper trading log viewer")
     parser.add_argument(
         "-n", "--lines", type=int, default=50, help="Number of lines to show (default: 50)"
     )
     parser.add_argument(
-        "-t", "--trades", action="store_true", help="View trade ledger (logs/trades.log)"
+        "-t", "--trades", action="store_true", help="View trade ledger (logs/crude_paper/trades.log)"
     )
     parser.add_argument(
-        "-e", "--errors", action="store_true", help="View error & warning log (logs/error.log)"
+        "-e", "--errors", action="store_true", help="View error & warning log (logs/crude_paper/error.log)"
     )
     parser.add_argument(
         "-f", "--follow", action="store_true", help="Follow log in real time (live tail)"
@@ -84,13 +84,13 @@ def main() -> None:
 
     if args.trades:
         target_file = os.path.join(LOG_DIR, "trades.log")
-        title = "Trade Ledger (logs/trades.log)"
+        title = "Trade Ledger (logs/crude_paper/trades.log)"
     elif args.errors:
         target_file = os.path.join(LOG_DIR, "error.log")
-        title = "Error & Warning Log (logs/error.log)"
+        title = "Error & Warning Log (logs/crude_paper/error.log)"
     else:
         target_file = os.path.join(LOG_DIR, "engine.log")
-        title = "Main Engine Log (logs/engine.log)"
+        title = "Main Engine Log (logs/crude_paper/engine.log)"
 
     if args.follow:
         try:

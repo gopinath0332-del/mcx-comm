@@ -4,7 +4,7 @@
 # Run once after cloning the repo.
 set -euo pipefail
 
-echo "=== MCX Gold Engine — Raspberry Pi Setup ==="
+echo "=== MCX Crude Oil Mini paper trading: Raspberry Pi setup ==="
 
 # 1. Install system dependencies
 sudo apt-get update -y
@@ -27,18 +27,17 @@ if [ ! -f .env ]; then
     cp .env.example .env
     echo ""
     echo "⚠️  Edit .env and fill in your credentials:"
-    echo "   - KITE_API_KEY"
     echo "   - DISCORD_WEBHOOK_URL"
     echo "   - NSE_ENV_PATH (path to nifty-strike-engine .env)"
 fi
 
-# 6. Install systemd service
-sudo cp deploy/mcx-comm.service /etc/systemd/system/
+# 6. Install the evening timer
+sudo cp deploy/crude-paper.service deploy/crude-paper.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable mcx-comm.service
+sudo systemctl enable --now crude-paper.timer
 
 echo ""
 echo "=== Setup complete ==="
-echo "Start with: sudo systemctl start mcx-comm"
-echo "Status:     sudo systemctl status mcx-comm"
-echo "Logs:       sudo journalctl -u mcx-comm -f"
+echo "Runs on weekdays at 16:50. Next start:"
+systemctl list-timers crude-paper.timer --no-pager
+echo "Logs: sudo journalctl -u crude-paper -f"

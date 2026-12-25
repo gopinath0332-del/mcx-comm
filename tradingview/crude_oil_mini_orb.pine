@@ -1,0 +1,171 @@
+//@version=6
+// Crude Oil Mini opening range breakout. With the default settings, same rules as doc/CRUDE_OIL_MINI_ORB_STRATEGY.md.
+// Use on MCX:CRUDEOILM1!, 5-minute chart (1 to 60 minutes work; 1 and 5 keep every clock time exact).
+//
+//  1. Range = high and low from 17:00 to 18:00 IST. Skipped if under 45 of the 60 minutes had candles.
+//  2. From 18:00: buy one tick above the high, sell one tick below the low, inside the candle.
+//  3. Stop = one tick beyond the other side. If the first trade is stopped, it reverses once.
+//  4. Once price passes +1 x risk, the stop moves to break-even (entry + 9 points) and the trade is held. After that exit
+//     the day is over. Other profit exits can be chosen in the settings.
+//  5. No entry or reversal in the last hour before square-off. Square-off 15 minutes before the MCX close,
+//     which is 23:30 while New York is on summer time and 23:55 otherwise.
+//
+// Known differences from the Python backtest:
+//  - The continuous symbol changes contract on TradingView's own date, not with more than 3 days to expiry.
+//  - When one candle touches several levels, TradingView guesses the order; Python takes the worse case.
+//  - Costs are 0.044% per side: Zerodha's rate up to a price of about 6,667, slightly too high above it.
+//
+// Settings below: the target must be passed by one tick, not only touched. The script runs again right after
+// a fill to place the stop, target and reversal, without using data of the unfinished candle. Margin is not modelled.
+strategy("Crude Oil Mini ORB", overlay = true, initial_capital = 100000, slippage = 1,
+     commission_type = strategy.commission.percent, commission_value = 0.044,
+     backtest_fill_limits_assumption = 1,
+     calc_on_order_fills = true,
+     margin_long = 0, margin_short = 0,
+     max_bars_back = 500)
+
+string TZ = "Asia/Kolkata"
+lots       = input.int(1, "Lots (10 barrels each)", minval = 1)
+exitMode   = input.string("Break-even at +1R, then hold", "Profit exit", options = ["Target 1:2", "Break-even at +1R, then hold", "Break-even at +1R, then trail", "Break-even at +1R, then Supertrend"])
+riskReward = input.float(2.0, "Target, times the risk", minval = 0.1, step = 0.5)
+costPoints = input.float(9.0, "Break-even: points above entry", minval = 0)
+trailR     = input.float(1.5, "Trail: distance behind best price, times the risk", minval = 0.1, step = 0.5)
+stLength   = input.int(10, "Supertrend: ATR length", minval = 1)
+stFactor   = input.float(3.0, "Supertrend: multiplier", minval = 0.1, step = 0.5)
+allowLong  = input.bool(true, "First trade may be long")
+allowShort = input.bool(true, "First trade may be short")
+
+int tf = timeframe.in_seconds() * 1000
+if not timeframe.isintraday or tf < 60000 or tf > 3600000 or 3600000 % tf != 0
+    runtime.error("Use a chart of 1, 2, 3, 5, 10, 15, 30 or 60 minutes.")
+
+// ---- Clock ----
+dayAt(int h, int m) => timestamp(TZ, year(time, TZ), month(time, TZ), dayofmonth(time, TZ), h, m)
+int  barEnd     = time + tf
+int  rangeStart = dayAt(17, 0)
+int  rangeEnd   = dayAt(18, 0)
+bool usSummer   = hour(rangeEnd, "America/New_York") == 8       // 18:00 IST is 08:30 in New York in summer, 07:30 in winter
+int  squareOff  = (usSummer ? dayAt(23, 30) : dayAt(23, 55)) - 15 * 60000
+int  cutoff     = squareOff - 60 * 60000
+bool canEnter   = barEnd + tf <= cutoff         // orders set now work during the next candle
+bool lastBar    = barEnd + tf > squareOff       // the next candle would end after the deadline
+bool weekday    = dayofweek(time, TZ) != dayofweek.saturday and dayofweek(time, TZ) != dayofweek.sunday
+
+// ---- Opening range ----
+var float hi = na
+var float lo = na
+var int   rangeDay = 0
+var int   bars = 0
+var int   tradesBefore = 0
+var int   days = 0
+var int   thinDays = 0
+int needed = math.max(1, int(45 * 60000 / tf))
+if weekday and time >= rangeStart and barEnd <= rangeEnd
+    if rangeDay != rangeStart
+        rangeDay := rangeStart
+        hi := high
+        lo := low
+        bars := 1
+        tradesBefore := strategy.closedtrades + strategy.opentrades
+    else
+        hi := math.max(hi, high)
+        lo := math.min(lo, low)
+        bars += 1
+bool today = rangeDay == rangeStart and barEnd >= rangeEnd
+bool ready = today and bars >= needed and hi > lo
+if today and not today[1]
+    days += 1
+    thinDays += ready ? 0 : 1
+
+// ---- Orders ----
+[stLine, stDir] = ta.supertrend(stFactor, stLength)     // on the chart's candles; stDir is -1 when the line is below price
+bool useSt = exitMode == "Break-even at +1R, then Supertrend"
+float tick = syminfo.mintick
+// 1 lot = 10 barrels. The big contract cannot be split, so there 1 contract (100 barrels) is traded.
+float qty  = math.max(1, math.round(lots * 10 / syminfo.pointvalue))
+int   entries = strategy.closedtrades + strategy.opentrades - tradesBefore
+float pos  = strategy.position_size
+float stopNow = na
+float targetNow = na
+float triggerNow = na        // +1R level, until price passes it
+bool  safe = false            // +1R was passed, the stop is at break-even
+
+if pos == 0
+    if ready and canEnter and entries == 0
+        if allowLong
+            strategy.order("Long", strategy.long, qty, stop = hi + tick, oca_name = "entry", oca_type = strategy.oca.cancel)
+        if allowShort
+            strategy.order("Short", strategy.short, qty, stop = lo - tick, oca_name = "entry", oca_type = strategy.oca.cancel)
+    else
+        strategy.cancel_all()
+else
+    int  side     = pos > 0 ? 1 : -1
+    int  lastOpen = strategy.opentrades - 1
+    bool oldTrade = strategy.opentrades.entry_time(lastOpen) < dayAt(0, 0)      // the evening had no last candle
+    strategy.cancel("Long")
+    strategy.cancel("Short")
+    if lastBar or oldTrade
+        strategy.cancel_all()
+        strategy.close_all(comment = "Square-off", immediately = true)
+    else
+        float fill  = strategy.position_avg_price
+        float other = side > 0 ? lo : hi
+        float risk  = math.abs(fill - other)
+        bool  trailing = false      // the trail is tighter than break-even
+        stopNow := other - side * tick
+        if exitMode == "Target 1:2"
+            float raw = (fill + side * risk * riskReward) / tick
+            targetNow := (side > 0 ? math.ceil(raw - 0.000001) : math.floor(raw + 0.000001)) * tick
+        else
+            // Candles after the entry candle only: the entry candle's high may be from before the entry.
+            int age = bar_index - strategy.opentrades.entry_bar_index(lastOpen)
+            float best = fill
+            if age > 0
+                best := close[age]
+                for i = 0 to age - 1
+                    best := side > 0 ? math.max(best, high[i]) : math.min(best, low[i])
+                safe := (best - (fill + side * risk)) * side > 0
+            if safe
+                float level = fill + side * costPoints
+                float trail = level
+                if exitMode == "Break-even at +1R, then trail"
+                    trail := best - side * risk * trailR
+                else if useSt and stDir * side < 0      // only while the line is on the trade's side
+                    trail := stLine
+                if (trail - level) * side > 0
+                    trailing := true
+                    level := trail
+                stopNow := (side > 0 ? math.ceil(level / tick - 0.000001) - 1 : math.floor(level / tick + 0.000001) + 1) * tick
+            else
+                triggerNow := fill + side * risk
+        bool   reverse = entries == 1 and canEnter and not safe
+        string n       = str.tostring(entries)
+        strategy.order("Stop " + n, side > 0 ? strategy.short : strategy.long, math.abs(pos) + (reverse ? qty : 0), stop = stopNow,
+             oca_name = "exit " + n, oca_type = strategy.oca.cancel, comment = trailing ? "Trail" : safe ? "Break-even" : reverse ? "Stop + reverse" : "Stop")
+        if not na(targetNow)
+            strategy.order("Target " + n, side > 0 ? strategy.short : strategy.long, math.abs(pos), limit = targetNow,
+                 oca_name = "exit " + n, oca_type = strategy.oca.cancel, comment = "Target")
+
+// ---- Display ----
+plot(ready ? hi : na, "Range high", color.teal, 2, plot.style_linebr)
+plot(ready ? lo : na, "Range low", color.orange, 2, plot.style_linebr)
+plot(safe ? na : stopNow, "Stop", color.red, 1, plot.style_linebr)
+plot(triggerNow, "+1R level", color.fuchsia, 1, plot.style_linebr)
+plot(safe ? stopNow : na, "Break-even or trailing stop", color.fuchsia, 3, plot.style_linebr)
+plot(useSt and pos != 0 ? stLine : na, "Supertrend", color.yellow, 1, plot.style_linebr)
+plotshape(safe and not safe[1], "+1R reached", shape.labeldown, location.abovebar, color.fuchsia, text = "+1R: stop to break-even", textcolor = color.white)
+plot(targetNow, "Target", color.green, 1, plot.style_linebr)
+bgcolor(weekday and time >= rangeStart and barEnd <= rangeEnd ? color.new(color.blue, 90) : na, title = "Range hour")
+bgcolor(pos > 0 ? color.new(color.green, 80) : pos < 0 ? color.new(color.red, 80) : na, title = "In position: green long, red short")
+
+var table info = table.new(position.top_right, 2, 4, bgcolor = color.new(color.gray, 80))
+if barstate.islast
+    float perPoint = qty * syminfo.pointvalue
+    table.cell(info, 0, 0, "1 point =", text_color = chart.fg_color)
+    table.cell(info, 1, 0, "₹" + str.tostring(perPoint) + (perPoint == lots * 10 ? "" : " (NOT mini size)"), text_color = perPoint == lots * 10 ? chart.fg_color : color.red)
+    table.cell(info, 0, 1, "Evenings", text_color = chart.fg_color)
+    table.cell(info, 1, 1, str.tostring(days), text_color = chart.fg_color)
+    table.cell(info, 0, 2, "Skipped, thin range", text_color = chart.fg_color)
+    table.cell(info, 1, 2, str.tostring(thinDays), text_color = chart.fg_color)
+    table.cell(info, 0, 3, "Clock times", text_color = chart.fg_color)
+    table.cell(info, 1, 3, tf == 60000 or tf == 300000 ? "exact" : "rounded earlier", text_color = chart.fg_color)

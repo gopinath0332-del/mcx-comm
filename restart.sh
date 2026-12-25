@@ -1,37 +1,24 @@
 #!/bin/bash
-# ==============================================================================
-# restart.sh
-# Restart script for MCX Gold Commodity Trading Engine on Raspberry Pi / Linux
-# ==============================================================================
+# Install or restart Crude Oil Mini trading (paper, or live if .env says so) on the Raspberry Pi. Also run this after a git pull.
+# Safe during an evening: the run resumes from its recorded prices.
+set -euo pipefail
+cd "$(dirname "$0")"
 
-SERVICE_NAME="mcx-comm"
-
-echo "=========================================================="
-echo "🔄 Restarting MCX Commodity Engine ($SERVICE_NAME)..."
-echo "=========================================================="
-
-# 1. Restart systemd service
-if systemctl list-unit-files | grep -q "^$SERVICE_NAME.service"; then
-    echo "Restarting $SERVICE_NAME..."
-    sudo systemctl restart $SERVICE_NAME
-else
-    echo "WARNING: $SERVICE_NAME.service not found in systemd."
-    echo "If running manually, kill existing and run: python main.py"
+if systemctl is-active --quiet mcx-comm; then
+    echo "WARNING: the old gold engine (mcx-comm) is still running. Check for an open gold position, then:"
+    echo "  sudo systemctl disable --now mcx-comm"
 fi
 
-# 2. Wait for process initialization
-sleep 2
+sudo cp deploy/crude-paper.service deploy/crude-paper.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable crude-paper.timer
+sudo systemctl restart crude-paper.timer      # starts the run at 16:50 on weekdays
+sudo systemctl restart crude-paper.service    # resumes now, or exits at once outside trading hours
 
-# 3. Check service status
+sleep 3
 echo ""
-echo "Service Status:"
-sudo systemctl status $SERVICE_NAME --no-pager || true
-
-# 4. Show recent journal logs
+systemctl list-timers crude-paper.timer --no-pager
 echo ""
-echo "Recent Logs:"
-sudo journalctl -u $SERVICE_NAME -n 15 --no-pager
-
-echo "=========================================================="
-echo "Follow live logs with: sudo journalctl -u $SERVICE_NAME -f"
-echo "=========================================================="
+sudo journalctl -u crude-paper -n 15 --no-pager
+echo ""
+echo "Follow the logs: sudo journalctl -u crude-paper -f"

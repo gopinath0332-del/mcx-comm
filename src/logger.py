@@ -1,7 +1,7 @@
 """
 src/logger.py
 =============
-Enterprise logging mechanism for the MCX Gold commodity trading engine.
+Logging for mcx-comm. Paper trading passes its own folder, logs/crude_paper.
 
 Log Destinations:
   1. Console (stdout)   : Clean output formatted for console viewing.
