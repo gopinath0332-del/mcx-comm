@@ -36,7 +36,7 @@ def test_message_has_the_details_and_fits_discord(tmp_path):
     for part in ("Trades: 2, won 0", "Entry: 5,002 at 18:05:00", "stop-loss", "SHORT (reversal)", "Stop: 4,970, risk 32 points (₹320)", "Capital used: ₹50,020", "since the start"):
         assert part in text
     big = [{**r, "net_pnl": -12345678.9, "charges": 1234567.8, "flags": "DATA_GAP NO_QUOTE STALE_EOD_PRICE"} for r in rows]
-    fields = discord_fields(big, HOLD, "x" * 300)
+    fields = discord_fields(big, HOLD, "x" * 1024)
     assert "-₹1,23,45,678.90" in fields[1][0]
     assert all(len(a) <= 256 and len(b) <= 1024 for a, b in fields) and sum(len(a) + len(b) for a, b in fields) < 5500
 
@@ -85,8 +85,8 @@ def minutes(until, price_at):
 def test_runner_saves_and_sends_the_detailed_message(tmp_path, monkeypatch):
     said, reports = run_script(tmp_path, monkeypatch, minutes(23 * 60 + 40, lambda m: 4985 if m < 1085 else 5001 if m < 1100 else 5040 if m < 1200 else 5010))
     (title, fields), = reports
-    assert title == "📒 Paper trades, 28 Dec 2026" and "1 trades" in fields[-1][1]
-    assert (tmp_path / "p" / "journal" / f"{DAY}.json").exists() and not any("Since the start" in s for s in said)
+    assert title == "📒 Paper trades, 28 Dec 2026" and "Trades: 1, won 1, lost 0 (win rate 100%)" in fields[-1][1]
+    assert (tmp_path / "p" / "journal" / f"{DAY}.json").exists() and not any("**Since" in s for s in said)
 
 
 def test_evening_without_trades_sends_the_short_summary(tmp_path, monkeypatch):

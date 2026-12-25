@@ -40,7 +40,7 @@ Run the download before each contract expires. Kite drops minute data at expiry.
 
 `crude-paper.timer` starts `scripts/paper_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
 
-After square-off it saves the evening's trades in `data/crude_paper/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
+After square-off it saves the evening's trades in `data/crude_paper/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade, then the overall figures since the first evening. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
 
 ```bash
 ./deploy/setup_pi.sh                                   # first installation, from /home/pi/mcx-comm

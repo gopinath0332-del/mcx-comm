@@ -42,7 +42,7 @@ def journal_entry(row: dict, cfg: CrudeOrbSettings) -> dict:
 
 
 def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str) -> list[tuple[str, str]]:
-    """(heading, text) pairs: the evening, then details and journal entry of each trade, then `summary`."""
+    """(heading, text) pairs: the evening, then details and journal entry of each trade, then the overall `summary`."""
     first, units = rows[0], cfg.lots * cfg.barrels_per_lot
     total = {k: sum(r[k] for r in rows) for k in ("points", "charges", "net_pnl")}
     fields = [("Evening", f"{first['contract']}, {cfg.lots} lot ({units} barrels)\n"
@@ -69,4 +69,4 @@ def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str) -> lis
             ("Entry price", inr(e["entryPrice"])), ("Exit price", inr(e["exitPrice"])), ("Lots", e["lots"]), ("Lot multiplier", e["lotMultiplier"]),
             ("Capital used", rs(e["capitalUsed"])), ("Trading charge", rs(e["tradingCharge"], 2)),
             ("Net P&L", f"{rs(e['pnlAmount'], 2, sign=True)} ({e['pnlPercentage']:+.2f}%)"), ("Strategy", e["strategy"]), ("Notes", e["notes"]))) + "\n```"))
-    return [*fields, ("Summary", summary)]
+    return [*fields, ("📊 Overall journal", summary)]

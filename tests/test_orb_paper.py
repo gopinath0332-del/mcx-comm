@@ -205,7 +205,8 @@ def test_report_handles_nothing_no_trades_and_missed_evenings(tmp_path, monkeypa
     save_record(folder, date(2026, 12, 30), {"status": "no valid Kite token"})
     assert "no trades yet" in script.write_report(folder, CFG, cal, now)
     evening(folder, WIN)
-    assert "1 usable evenings of 3, 1 trades" in script.write_report(folder, CFG, cal, now)
+    summary = script.write_report(folder, CFG, cal, now)
+    assert "Evenings: 1 usable of 3" in summary and "Trades: 1, won" in summary and len(summary) < 700
     html = (tmp_path / CFG.paper_report_dir / "report.html").read_text()
     assert "runner did not run" in html and "no valid Kite token" in html and "Fill quality" in html
 

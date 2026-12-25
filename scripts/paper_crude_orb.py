@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from config.settings import CrudeOrbSettings, get_crude_orb_settings
-from src.formatting import rs
+from src.formatting import inr, rs
 from src.mcx_calendar import IST, MCXCalendar
 from src.orb_journal import discord_fields
 from src.orb_live import LiveTrader, unsettled
@@ -44,7 +44,7 @@ def clock() -> datetime:
 
 
 def write_report(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now: datetime) -> str:
-    """Writes report.html and trades.csv; returns a short summary."""
+    """Writes report.html and trades.csv; returns the latest evening's result and the overall figures."""
     trades, days, tested = results(folder, cfg, calendar, now)
     if days.empty:
         return "No finished paper days yet."
@@ -57,10 +57,24 @@ def write_report(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now:
     with open(os.path.join(out, "report.html"), "w", encoding="utf-8") as fh:
         fh.write(render_html(trades, days, cfg, [], tested))
     m, last = metrics(trades, cfg.initial_capital), days.iloc[-1]
+    month = trades[[(d.year, d.month) == (last["date"].year, last["date"].month) for d in trades["date"]]]
+
+    def part(name: str, t) -> str:
+        return f"{name}: {len(t)} trades, won {(t['net_pnl'] > 0).sum()}, net {rs(t['net_pnl'].sum(), sign=True)}"
     today = trades[trades["date"] == last["date"]]
     return (f"{last['date']:%d %b}: {last['status']}, {len(today)} trades, net {rs(today['net_pnl'].sum(), sign=True)}.\n"
-            f"Since the start: {used} usable evenings of {len(days)}, {m['trades']} trades, win rate {m['win_rate']:.0f}%, "
-            f"net {rs(m['net'], sign=True)} after charges.")
+            f"\n**Since {days['date'].iloc[0]:%d %b %Y}**\n"
+            f"Evenings: {used} usable of {len(days)}\n"
+            f"Trades: {m['trades']}, won {m['wins']}, lost {m['losses']} (win rate {m['win_rate']:.0f}%)\n"
+            f"Points: {inr(m['points'], sign=True)}\n"
+            f"Before charges: {rs(m['net'] + m['charges'], sign=True)}\nCharges: {rs(m['charges'])}\n"
+            f"**Net: {rs(m['net'], sign=True)}** ({m['net'] / cfg.initial_capital * 100:+.2f}% of {rs(cfg.initial_capital)})\n"
+            f"Profit factor: {'-' if m['profit_factor'] is None else format(m['profit_factor'], '.2f')}, per trade {rs(m['expectancy'], sign=True)}\n"
+            f"Average win {rs(m['avg_win'], sign=True)}, average loss {rs(m['avg_loss'], sign=True)}\n"
+            f"Best {rs(m['best'], sign=True)}, worst {rs(m['worst'], sign=True)}\n"
+            f"Longest run: {m['win_run']} wins, {m['loss_run']} losses\n"
+            f"Max drawdown: {rs(m['max_dd'])}\n\n"
+            + "\n".join([part(f"{last['date']:%B}", month), *(part(name.capitalize(), t) for name, t in trades.groupby("direction"))]))
 
 
 def authenticate(secrets, deadline: datetime, notify):
