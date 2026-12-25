@@ -1,13 +1,13 @@
 """
-scripts/paper_crude_orb.py
+scripts/trade_crude_orb.py
 ==========================
-Trade the Crude Oil Mini ORB rules for one evening on live Kite prices. On paper by default; with
-CRUDE_LIVE_ORDER_PLACEMENT=true in .env it also sends real orders (src/orb_live.py). systemd starts it at 16:50
-on weekdays; it stops by itself after square-off (deploy/crude-paper.timer).
+Trade the Crude Oil Mini ORB rules for one evening on live Kite prices. The mode comes from .env:
+CRUDE_LIVE_ORDER_PLACEMENT=false is paper mode, true is live mode with real orders (src/orb_live.py). systemd starts it at 16:50
+on weekdays; it stops by itself after square-off (deploy/crude-orb.timer).
 
 Usage:
-  python scripts/paper_crude_orb.py            # run this evening
-  python scripts/paper_crude_orb.py --report   # rebuild the report from recorded days, offline
+  python scripts/trade_crude_orb.py            # run this evening
+  python scripts/trade_crude_orb.py --report   # rebuild the report from recorded days, offline
 """
 
 from __future__ import annotations
@@ -29,13 +29,13 @@ from src.formatting import inr, rs
 from src.mcx_calendar import IST, MCXCalendar
 from src.orb_journal import discord_fields
 from src.orb_live import LiveTrader, unsettled
-from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, PaperDay, load_record, results, run_evening,
+from src.orb_day import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, TradingDay, load_record, results, run_evening,
                            save_candles, save_record)
 from src.orb_report import metrics, render_html
 from src.orb_session import crude_futures, day_times
 from src.orb_strategy import select_contract
 
-logger = logging.getLogger("paper_crude_orb")
+logger = logging.getLogger("trade_crude_orb")
 EARLY = timedelta(minutes=15)
 
 
@@ -47,11 +47,11 @@ def write_report(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now:
     """Writes report.html and trades.csv; returns the latest evening's result and the overall figures."""
     trades, days, tested = results(folder, cfg, calendar, now)
     if days.empty:
-        return "No finished paper days yet."
+        return "No finished evenings yet."
     used = int(days["status"].isin(["traded", "no breakout"]).sum())
     if trades.empty:
         return f"{len(days)} evenings so far, {used} usable, no trades yet."
-    out = os.path.join(ROOT, cfg.paper_report_dir)
+    out = os.path.join(ROOT, cfg.daily_report_dir)
     os.makedirs(out, exist_ok=True)
     trades.to_csv(os.path.join(out, "trades.csv"), index=False)
     with open(os.path.join(out, "report.html"), "w", encoding="utf-8") as fh:
@@ -119,7 +119,7 @@ def open_feed(secrets, token: int):
 
 
 def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_folder: str = "", report=None) -> None:
-    """`say(text, urgent=False)` reports live orders. Without it, only paper trading is possible.
+    """`say(text, urgent=False)` reports live orders. Without it, only paper mode is possible.
     `report(title, fields)` sends the detailed message after an evening with trades."""
     calendar, now = MCXCalendar(), clock()
     session = calendar.session(now.date())
@@ -131,7 +131,7 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
         logger.info("Too early. The timer starts this at 16:50.")
         return
     record = load_record(folder, now.date())
-    # An open live trade is managed to its end, whatever the flag or the paper record says.
+    # An open live trade is managed to its end, whatever the flag or the day record says.
     pending = bool(say) and unsettled(live_folder, now.date())
     finished = bool(record) and record["status"] != RUNNING
     if not pending and (finished or (now >= times.square_off and not record)):
@@ -146,7 +146,7 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
             raise RuntimeError("no valid Kite token with a live trade open")
         if not record:
             save_record(folder, now.date(), {"status": "no valid Kite token"})
-        notify("No paper trading today: no valid Kite token.")
+        notify("No trading today: no valid Kite token.")
         return
     if record:
         contract = {"tradingsymbol": record["contract"], "instrument_token": record["token"], "expiry": record["expiry"]}
@@ -161,7 +161,7 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
         say(f"Real orders are ON: {contract['tradingsymbol']}, {cfg.lots} lot, MIS." if secrets.crude_live_order_placement
             else "Real orders are switched off. Only the trade that is still open will be managed.")
         live.check_start()
-    day = PaperDay(session, contract, cfg, folder, notify, clock())
+    day = TradingDay(session, contract, cfg, folder, notify, clock())
     if not day.restarted:
         notify(f"Watching {contract['tradingsymbol']} tonight. Square-off at {times.square_off:%H:%M}.")
     ticker, feed = open_feed(secrets, contract["instrument_token"])
@@ -178,10 +178,10 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
     except Exception as exc:
         logger.warning("Candles not saved, will retry tomorrow: %s", exc)
     if day.record["status"] == DONE:
-        rows = day.save_journal()
+        rows = day.save_journal(estimated=live is not None)
         summary = write_report(folder, cfg, calendar, clock())
         if rows and report:
-            report(f"📒 Paper trades, {day.day:%d %b %Y}", discord_fields(rows, cfg, summary))
+            report(f"📒 Trades, {day.day:%d %b %Y}{' (estimated fills)' if live else ''}", discord_fields(rows, cfg, summary, live is not None))
         else:
             notify(summary)
 
@@ -192,8 +192,8 @@ def main() -> None:
     args = parser.parse_args()
     cfg = get_crude_orb_settings()
     if cfg.profit_exit not in ("target", "breakeven"):      # live ticks carry no Supertrend line: trades would have no profit exit
-        raise SystemExit("Paper and live trading support only profit_exit: target or breakeven")
-    folder = os.path.join(ROOT, cfg.paper_dir)
+        raise SystemExit("Live prices support only profit_exit: target or breakeven")
+    folder = os.path.join(ROOT, cfg.record_dir)
     if args.report:
         print(write_report(folder, cfg, MCXCalendar(), clock()))
         return
@@ -209,14 +209,15 @@ def main() -> None:
     except BlockingIOError:
         raise SystemExit("Another run is active.")
     # Own folder: logs/trades.log is the trade record of the former gold engine.
-    setup_logging(log_dir=os.path.join(ROOT, "logs", "crude_paper"))
+    setup_logging(log_dir=os.path.join(ROOT, "logs", "crude_orb"))
     secrets = get_settings()
     live_folder = os.path.join(ROOT, cfg.live_dir)
     on = secrets.crude_live_order_placement or unsettled(live_folder, clock().date())
     notifier = DiscordNotifier(secrets.discord_webhook_url, name="Crude ORB", live=on)
 
     def notify(text: str) -> None:
-        text = f"Paper: {text}" if on else text
+        # In live mode these are the strategy's own prices, not Zerodha's fills; `say` reports the real orders.
+        text = f"Strategy (estimated prices): {text}" if on else text
         logger.info(text)
         notifier.info(text)
 
@@ -228,7 +229,7 @@ def main() -> None:
         logger.info("%s\n%s", title, "\n".join(f"{name}\n{value}" for name, value in fields))
         notifier.report(title, fields)
 
-    logger.info("Live orders are %s.", "ON" if secrets.crude_live_order_placement else "off")
+    logger.info("Mode: %s.", "LIVE, real orders" if secrets.crude_live_order_placement else "PAPER, no new orders")
 
     try:
         run(cfg, folder, secrets, notify, say, live_folder, report)

@@ -352,7 +352,7 @@ Not included: income tax, the Kite Connect subscription, and Zerodha's ₹50 + G
 |---|---|
 | Order types | Entries and exits are limit orders priced 1% through the market, and the stop is a stop-limit with the same allowance. No market or stop-market order is used, so `market_protection` is not needed |
 | Early exit | The stop is modified into a limit that fills at once. If that is refused or ignored, it is cancelled and a new exit is sent |
-| Target | Follows the paper trade's fill, not the real fill, so a restart repeats the same decisions. The difference is a few points |
+| Target | Follows the strategy's estimated fill, not the real fill, so a restart repeats the same decisions. The difference is a few points |
 | Break-even (D6) | The program watches the level and then turns the resting stop into the exit, as for a target. The order at the exchange stays at the range stop, so if the program or its connection fails after +1R, only the range stop protects the trade |
 | Old signals | An entry signal older than 60 seconds, or the first price after a feed interruption, is not traded |
 | Stop filled on a price the feed did not show | The live trade is over. A reversal follows only when the feed shows the cross |
@@ -569,18 +569,18 @@ Without its single best trade every row is a loss, and at 3 ticks of slippage ev
 
 **Connecting to live trading later:** `src/orb_strategy.py` holds the rules without data or order code, and paper trading (section 17) now runs them on live ticks. Live trading still needs the order handling in section 12 and the checks listed there. That handling was added later and is off by default (section 12).
 
-## 17. Paper trading
+## 17. Evening trading
 
-Planned for about three months from 28 December 2026. It uses the same rules code as the backtest. It places no orders unless the live flag is on (section 12).
+Planned for about three months from 28 December 2026. It uses the same rules code as the backtest. `CRUDE_LIVE_ORDER_PLACEMENT=false` is paper mode and places no orders; `true` is live mode (section 12).
 
 | Step | What happens |
 |---|---|
-| 16:50 on weekdays | `crude-paper.timer` starts `scripts/paper_crude_orb.py`. It picks the contract from Kite's list with the rule in section 4 |
+| 16:50 on weekdays | `crude-orb.timer` starts `scripts/trade_crude_orb.py`. It picks the contract from Kite's list with the rule in section 4 |
 | 18:00 | It reads the 17:00 to 17:59 candles from Kite and sets the range |
 | Until square-off | It follows live ticks. Buys fill at the best ask, sells at the best bid |
-| After square-off | It saves the evening's 1-minute candles, writes the trades to `data/crude_paper/journal/<date>.json`, rebuilds `reports/crude_orb_paper/report.html` and sends the detailed Discord message |
+| After square-off | It saves the evening's 1-minute candles, writes the trades to `data/crude_orb/journal/<date>.json`, rebuilds `reports/crude_orb_daily/report.html` and sends the detailed Discord message |
 
-**Recovery:** every price is saved in `data/crude_paper/ticks/`, and trades are recomputed from it. After a crash the run continues where it stopped, and affected trades are flagged `DATA_GAP`. If it first starts after a breakout, the evening is recorded as missed.
+**Recovery:** every price is saved in `data/crude_orb/ticks/`, and trades are recomputed from it. After a crash the run continues where it stopped, and affected trades are flagged `DATA_GAP`. If it first starts after a breakout, the evening is recorded as missed.
 
 **Evening-only MCX days:** the morning login of `nifty-strike-engine` skips NSE holidays, so there is no valid Kite token on 10 and 22 March, 14, 15 and 19 April, 17 May and 16 June 2027. On those mornings run `scripts/auto_login.py --force` there.
 

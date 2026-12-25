@@ -26,7 +26,7 @@ def test_setup_logging_creates_destinations(temp_log_dir):
     setup_logging(log_level="INFO", log_dir=temp_log_dir, file_debug=True)
 
     root = logging.getLogger()
-    engine_logger = logging.getLogger("src.orb_paper")
+    engine_logger = logging.getLogger("src.orb_day")
     trade_logger = get_trade_logger()
 
     # Log messages across levels

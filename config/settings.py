@@ -149,11 +149,11 @@ class CrudeOrbSettings(BaseModel):
     allow_far_month: bool
     data_dir: str
     report_dir: str
-    paper_dir: str
+    record_dir: str
     live_dir: str
     live_price_protection_pct: float = Field(gt=0, le=5)
     live_max_signal_age_seconds: int = Field(ge=1)
-    paper_report_dir: str
+    daily_report_dir: str
 
 
 def get_crude_orb_settings(yaml_path: str = SETTINGS_YML_PATH) -> CrudeOrbSettings:

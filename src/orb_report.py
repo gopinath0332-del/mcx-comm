@@ -1,7 +1,7 @@
 """
 src/orb_report.py
 =================
-Metrics and the self-contained HTML report for the Crude Oil Mini ORB backtest and paper trading.
+Metrics and the self-contained HTML report for the Crude Oil Mini ORB backtest and daily trading.
 """
 
 from __future__ import annotations
@@ -96,8 +96,8 @@ def _day(d) -> str:
     return "not yet" if d is None else f"{d.day} {d:%b %Y}"
 
 
-def _paper_section(t: pd.DataFrame, used: pd.DataFrame, tested: pd.DataFrame, cfg, cap: float) -> str:
-    """Real fill quality, and paper against the backtest rules on the same evenings."""
+def _daily_section(t: pd.DataFrame, used: pd.DataFrame, tested: pd.DataFrame, cfg, cap: float) -> str:
+    """Real fill quality, and the evenings against the backtest rules on the same evenings."""
     slips = [["Entry", len(t), f"{t['entry_slip'].mean():+.1f}", f"{t['entry_slip'].max():+.0f}"]]
     slips += [[REASONS[k], len(g), f"{g['exit_slip'].mean():+.1f}", f"{g['exit_slip'].max():+.0f}"] for k, g in t.groupby("exit_reason")]
     if "tested" not in used:
@@ -111,12 +111,12 @@ def _paper_section(t: pd.DataFrame, used: pd.DataFrame, tested: pd.DataFrame, cf
         rows.append([_day(r.date), len(mine), rs(a, sign=True), len(other), rs(b, sign=True), rs(a - b, sign=True), int(r.gaps)])
     return f"""<section><h2>Fill quality</h2><p>Points lost against the planned price. The backtest assumes {cfg.slippage_ticks:g} point per fill.</p>
 {_table(["Fill", "Count", "Average", "Worst"], slips, "num")}</section>
-<section><h2>Paper against backtest on the same evenings</h2>{_table(["Date", "Paper trades", "Paper net", "Backtest trades", "Backtest net", "Difference", "Feed interruptions"], rows, "num")}</section>"""
+<section><h2>Trades against backtest on the same evenings</h2>{_table(["Date", "Trades", "Net", "Backtest trades", "Backtest net", "Difference", "Feed interruptions"], rows, "num")}</section>"""
 
 
 def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested: pd.DataFrame | None = None, exit_tests: list = ()) -> str:
-    """`tested` (backtest trades on the same days) turns this into the paper trading report."""
-    paper = tested is not None
+    """`tested` (backtest trades on the same days) turns this into the daily trading report."""
+    daily = tested is not None
     cap = cfg.initial_capital
     m, front = metrics(t, cap), t[t["front_month"]]
     used = days[days["status"].isin(["traded", "no breakout"])]
@@ -153,7 +153,7 @@ def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested
         ["Charges as % of gross profit (trades with a gross gain)", "-" if share is None else f"{share:.1f}%"]]
 
     half, flagged = t["session"] == "evening_only", t["flags"] != ""
-    by_month = [] if paper else [
+    by_month = [] if daily else [
         _group_row("Front month (your contract rule)", front, cap),
         _group_row("Earlier days, contract not yet front month", t[~t["front_month"]], cap)]
     samples = _table(GROUP_HEAD, [
@@ -174,10 +174,10 @@ def render_html(t: pd.DataFrame, days: pd.DataFrame, cfg, slippage: list, tested
                   [[f"{k} tick{'s' if k != 1 else ''}", a["trades"], f"{a['win_rate']:.1f}%", rs(a["net"], sign=True), rs(b["net"], sign=True)]
                    for k, a, b in slippage], "num")
 
-    if paper:
-        extra, title = _paper_section(t, used, tested, cfg, cap), "Crude Oil Mini paper trading"
-        sub = f"Live prices, no orders placed, {{span}}. {len(used)} usable evenings."
-        warning = ("<strong>Paper results usually look better than real trading.</strong> Fills use the best bid or ask at the moment of the signal. "
+    if daily:
+        extra, title = _daily_section(t, used, tested, cfg, cap), "Crude Oil Mini daily trading"
+        sub = f"Live prices, estimated fills, {{span}}. {len(used)} usable evenings."
+        warning = ("<strong>These are estimated fills, not Zerodha's, and usually look better than real trading.</strong> They use the best bid or ask at the moment of the signal. "
                    "They leave out order delay, partial fills and rejections. About three months is enough to check fills and reliability, but only a rough guide to profit.")
         notes = f"""<li>Fills use live bid and ask. Without a quote the fill is the price plus {cfg.slippage_ticks:g} tick, flagged NO_QUOTE.</li>
 <li>DATA_GAP marks trades open or entered when the price feed was interrupted. {int(flagged.sum())} of {len(t)} trades carry a flag.</li>

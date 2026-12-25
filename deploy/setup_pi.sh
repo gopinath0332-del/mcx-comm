@@ -4,7 +4,7 @@
 # Run once after cloning the repo.
 set -euo pipefail
 
-echo "=== MCX Crude Oil Mini paper trading: Raspberry Pi setup ==="
+echo "=== MCX Crude Oil Mini ORB: Raspberry Pi setup ==="
 
 # 1. Install system dependencies
 sudo apt-get update -y
@@ -32,12 +32,12 @@ if [ ! -f .env ]; then
 fi
 
 # 6. Install the evening timer
-sudo cp deploy/crude-paper.service deploy/crude-paper.timer /etc/systemd/system/
+sudo cp deploy/crude-orb.service deploy/crude-orb.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now crude-paper.timer
+sudo systemctl enable --now crude-orb.timer
 
 echo ""
 echo "=== Setup complete ==="
 echo "Runs on weekdays at 16:50. Next start:"
-systemctl list-timers crude-paper.timer --no-pager
-echo "Logs: sudo journalctl -u crude-paper -f"
+systemctl list-timers crude-orb.timer --no-pager
+echo "Logs: sudo journalctl -u crude-orb -f"

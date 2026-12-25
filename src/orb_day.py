@@ -1,8 +1,8 @@
 """
-src/orb_paper.py
+src/orb_day.py
 ================
-Paper trading for the Crude Oil Mini ORB rules on live prices. It only reads prices.
-Live trading runs the same way and hands the decisions to src/orb_live.py, the only file with order code.
+One evening of the Crude Oil Mini ORB rules on live prices. It only reads prices and estimates the fills.
+In live mode the decisions also go to src/orb_live.py, the only file with order code.
 
 Every accepted tick is appended to ticks/<date>.csv. Trades are never stored: they are
 always recomputed by replaying that file, which is also how a restart recovers. The journal file
@@ -96,7 +96,7 @@ def load_ticks(folder: str, day: date) -> tuple[list[Bar], Bar | None]:
 
 # -- one live day -------------------------------------------------------------------
 
-class PaperDay:
+class TradingDay:
     """Feeds live ticks to the rules, stores them and announces entries and exits."""
 
     def __init__(self, session: Session, contract: dict, cfg: CrudeOrbSettings, folder: str,
@@ -131,7 +131,7 @@ class PaperDay:
             self._feed(silent=True)
             pos = self.engine.pos
             self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop {inr(pos.stop)}, {_plan(pos, self.cfg)}."
-                                         if pos else f"No open paper trade, {len(self.engine.trades)} so far today."))
+                                         if pos else f"No open trade, {len(self.engine.trades)} so far today."))
 
     def on_tick(self, tick: dict, now: datetime) -> None:
         price, traded = float(tick["last_price"]), tick.get("last_trade_time")
@@ -187,7 +187,7 @@ class PaperDay:
     def give_up(self, reason: str) -> None:
         self.record["status"] = reason
         save_record(self.folder, self.day, self.record)
-        self.notify(f"No paper trading today. {reason[0].upper()}{reason[1:]}.")
+        self.notify(f"No trading today. {reason[0].upper()}{reason[1:]}.")
 
     def close(self, now: datetime) -> list[Trade]:
         """Square off by the clock, at the current quote if there is a fresh one."""
@@ -204,11 +204,12 @@ class PaperDay:
         self._file.close()
         return trades
 
-    def save_journal(self) -> list[dict]:
-        """After `close`: write the evening's journal entries and return the trades as table rows."""
+    def save_journal(self, estimated: bool = False) -> list[dict]:
+        """After `close`: write the evening's journal entries and return the trades as table rows.
+        `estimated`: live mode, where the real fills are Zerodha's."""
         base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind}
         rows = trade_rows(self.engine.trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
-        save_record(self.folder, self.day, [journal_entry(r, self.cfg) for r in rows], "journal")
+        save_record(self.folder, self.day, [journal_entry(r, self.cfg, estimated) for r in rows], "journal")
         return rows
 
     def _write(self, bar: Bar, event: str) -> None:
@@ -236,7 +237,7 @@ class PaperDay:
                     continue
                 self._told.add((n, kind))
                 if not silent:
-                    get_trade_logger().info("PAPER %s %s", self.record["contract"], text)
+                    get_trade_logger().info("%s %s", self.record["contract"], text)
                     self.notify(text)
 
 
@@ -255,7 +256,7 @@ def _engine(record: dict, times, cfg: CrudeOrbSettings) -> OrbDay:
     return OrbDay(record["high"], record["low"], times.cutoff, times.square_off, order_params(cfg, cfg.slippage_ticks, bar_length=timedelta(0)))
 
 
-def run_evening(day: PaperDay, kite, feed, clock: Callable[[], datetime], live=None) -> bool:
+def run_evening(day: TradingDay, kite, feed, clock: Callable[[], datetime], live=None) -> bool:
     """Watch prices until square-off. False if the day was given up. Raises FeedLost if prices stop."""
     heard = clock()
     next_try = day.times.end + RANGE_DELAY
@@ -311,7 +312,7 @@ def recorded_days(folder: str) -> list[date]:
 
 
 def results(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now: datetime) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """(paper trades, days, backtest trades on the same days), all recomputed from the stored files."""
+    """(trades, days, backtest trades on the same days), all recomputed from the stored files."""
     recorded, rates = recorded_days(folder), load_rates()
     trades, days, tested = [], [], []
     for session in calendar.sessions(recorded[0], min(recorded[-1], now.date())) if recorded else []:

@@ -4,14 +4,14 @@ src/orb_live.py
 Real orders for the Crude Oil Mini ORB rules. This is the only file with order code, and it is
 used only when CRUDE_LIVE_ORDER_PLACEMENT=true in .env.
 
-The paper engine decides; `LiveTrader.sync` makes Zerodha follow it. Kite's order book is the
+The strategy engine decides; `LiveTrader.sync` makes Zerodha follow it. Kite's order book is the
 truth: every order carries a tag (date, kind, trade number), and each step reads the book again.
   - An intent is written to live/<date>.jsonl before its order is sent, and a tag is never sent twice.
   - A trade has one exit order at a time: the resting stop, which is modified to exit early.
   - Orders are limits with a price allowance, so none needs Kite's market-order rules for MCX.
 
-shortcut: the target or break-even level comes from the paper fill, not the real one, so a restart always repeats the
-same decisions; use the real fill once live and paper prices differ by more than a few points.
+shortcut: the target or break-even level comes from the estimated fill, not the real one, so a restart always repeats the
+same decisions; use the real fill once real and estimated prices differ by more than a few points.
 """
 
 from __future__ import annotations

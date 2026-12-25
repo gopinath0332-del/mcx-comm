@@ -1,7 +1,7 @@
 """
 src/orb_session.py
 ==================
-What the Crude Oil Mini ORB backtest and paper trading share for one trading day:
+What the Crude Oil Mini ORB backtest and the evening run share for one trading day:
 clock times, opening range, contract list and the trade table.
 """
 

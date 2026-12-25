@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-import scripts.paper_crude_orb as script
+import scripts.trade_crude_orb as script
 from config.settings import get_crude_orb_settings
 from src.mcx_calendar import IST, MCXCalendar
-from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, FeedLost, PaperDay, load_record, load_ticks, results, run_evening,
+from src.orb_day import (DONE, FEED_DEAD, FEED_UP, FeedLost, TradingDay, load_record, load_ticks, results, run_evening,
                            save_candles, save_record)
 
 DAY = date(2026, 12, 28)
@@ -71,7 +71,7 @@ class FakeFeed:
 def evening(folder, events, kite=None, start="16:50:00", heartbeat=True, contract=CONTRACT, cfg=CFG):
     said = []
     feed = FakeFeed([(start, FEED_UP), *((w, tick(w, *p) if p[0] else p[1]) for w, *p in events)], start, heartbeat)
-    day = PaperDay(MCXCalendar().session(DAY), contract, cfg, str(folder), said.append, feed.now)
+    day = TradingDay(MCXCalendar().session(DAY), contract, cfg, str(folder), said.append, feed.now)
     run_evening(day, kite or FakeKite(), feed, feed.clock)
     return day, said
 
@@ -117,9 +117,9 @@ def test_break_even_stop_survives_a_restart(tmp_path):
 
 def test_shipped_settings_are_accepted_by_the_runner(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(script, "ROOT", str(tmp_path))
-    monkeypatch.setattr("sys.argv", ["paper_crude_orb.py", "--report"])
+    monkeypatch.setattr("sys.argv", ["trade_crude_orb.py", "--report"])
     script.main()
-    assert "No finished paper days yet" in capsys.readouterr().out
+    assert "No finished evenings yet" in capsys.readouterr().out
 
 
 def test_restart_mid_trade_gives_the_same_trade_and_no_repeated_alerts(tmp_path):
@@ -191,7 +191,7 @@ def test_range_problems(tmp_path):
 
 
 def test_old_trade_from_the_previous_session_is_ignored(tmp_path):
-    day = PaperDay(MCXCalendar().session(DAY), CONTRACT, CFG, str(tmp_path), print, at("16:50:00"))
+    day = TradingDay(MCXCalendar().session(DAY), CONTRACT, CFG, str(tmp_path), print, at("16:50:00"))
     old = tick("09:30:00", 5200)
     old["last_trade_time"] -= timedelta(days=3)
     day.on_tick(old, at("16:51:00"))
@@ -207,7 +207,7 @@ def test_report_handles_nothing_no_trades_and_missed_evenings(tmp_path, monkeypa
     evening(folder, WIN)
     summary = script.write_report(folder, CFG, cal, now)
     assert "Evenings: 1 usable of 3" in summary and "Trades: 1, won" in summary and len(summary) < 700
-    html = (tmp_path / CFG.paper_report_dir / "report.html").read_text()
+    html = (tmp_path / CFG.daily_report_dir / "report.html").read_text()
     assert "runner did not run" in html and "no valid Kite token" in html and "Fill quality" in html
 
 
@@ -233,6 +233,6 @@ def test_run_stops_cleanly_without_a_session_or_token(tmp_path, monkeypatch, now
 
 def test_no_order_code():
     root = Path(script.ROOT)
-    for name in ("src/orb_paper.py", "src/orb_session.py", "scripts/paper_crude_orb.py"):
+    for name in ("src/orb_day.py", "src/orb_session.py", "scripts/trade_crude_orb.py"):
         text = (root / name).read_text().lower()
         assert not any(w in text for w in ("place_order", "modify_order", "place_gtt", "order_manager", "ordermanager"))

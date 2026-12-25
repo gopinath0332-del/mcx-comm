@@ -1,10 +1,10 @@
 """The saved journal entries and the end-of-day message of one fake evening."""
 import json
 
-import scripts.paper_crude_orb as script
+import scripts.trade_crude_orb as script
 from src.orb_journal import discord_fields
 from tests.test_orb_live import Exchange
-from tests.test_orb_paper import DAY, HOLD, at, evening, tick
+from tests.test_orb_day import DAY, HOLD, at, evening, tick
 
 # MyTradeJournal, src/components/trade/TradeForm.vue: resetForm() and handleSubmit()
 FORM = {"tradeId", "symbol", "contract", "type", "entryPrice", "exitPrice", "entryDate", "exitDate", "lots", "lotMultiplier", "daysHeld", "capitalUsed",
@@ -24,6 +24,8 @@ def test_saved_entries_match_the_journal_form_and_its_pnl_rule(tmp_path):
         side = 1 if e["type"] == "BUY" else -1
         assert abs((e["exitPrice"] - e["entryPrice"]) * side * e["lots"] * e["lotMultiplier"] - e["tradingCharge"] - e["pnlAmount"]) < 0.011
     assert "by break-even stop" in saved[1]["notes"] and "reversal" in saved[1]["notes"]
+    day.save_journal(estimated=True)
+    assert "Live mode, estimated fills" in path.read_text() and "Paper trade" not in path.read_text()
     day.save_journal()                      # a second save changes nothing, ids included
     assert json.loads(path.read_text()) == saved and len(rows) == 2
 
@@ -35,6 +37,7 @@ def test_message_has_the_details_and_fits_discord(tmp_path):
     text = "\n".join(f"{a}\n{b}" for a, b in fields)
     for part in ("Trades: 2, won 0", "Entry: 5,002 at 18:05:00", "stop-loss", "SHORT (reversal)", "Stop: 4,970, risk 32 points (₹320)", "Capital used: ₹50,020", "since the start"):
         assert part in text
+    assert "Paper trade" in text and "Paper trade" not in str(discord_fields(rows, HOLD, "", estimated=True))
     big = [{**r, "net_pnl": -12345678.9, "charges": 1234567.8, "flags": "DATA_GAP NO_QUOTE STALE_EOD_PRICE"} for r in rows]
     fields = discord_fields(big, HOLD, "x" * 1024)
     assert "-₹1,23,45,678.90" in fields[1][0]
@@ -85,7 +88,7 @@ def minutes(until, price_at):
 def test_runner_saves_and_sends_the_detailed_message(tmp_path, monkeypatch):
     said, reports = run_script(tmp_path, monkeypatch, minutes(23 * 60 + 40, lambda m: 4985 if m < 1085 else 5001 if m < 1100 else 5040 if m < 1200 else 5010))
     (title, fields), = reports
-    assert title == "📒 Paper trades, 28 Dec 2026" and "Trades: 1, won 1, lost 0 (win rate 100%)" in fields[-1][1]
+    assert title == "📒 Trades, 28 Dec 2026" and "Trades: 1, won 1, lost 0 (win rate 100%)" in fields[-1][1]
     assert (tmp_path / "p" / "journal" / f"{DAY}.json").exists() and not any("**Since" in s for s in said)
 
 

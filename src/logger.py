@@ -1,7 +1,7 @@
 """
 src/logger.py
 =============
-Logging for mcx-comm. Paper trading passes its own folder, logs/crude_paper.
+Logging for mcx-comm. The evening run passes its own folder, logs/crude_orb.
 
 Log Destinations:
   1. Console (stdout)   : Clean output formatted for console viewing.

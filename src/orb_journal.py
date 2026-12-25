@@ -1,7 +1,7 @@
 """
 src/orb_journal.py
 ==================
-One evening's paper trades for the trade journal: the entries saved in journal/<date>.json
+One evening's trades for the trade journal: the entries saved in journal/<date>.json
 and the detailed Discord message. An entry has the fields that MyTradeJournal's trade form saves.
 """
 
@@ -21,10 +21,10 @@ def _reason(row: dict, cfg: CrudeOrbSettings) -> str:
     return {STOP: "stop-loss", TARGET: "target", TRAIL: trail, EOD: "square-off"}[row["exit_reason"]]
 
 
-def journal_entry(row: dict, cfg: CrudeOrbSettings) -> dict:
+def journal_entry(row: dict, cfg: CrudeOrbSettings, estimated: bool = False) -> dict:
     """`row` comes from trade_rows. P&L is after charges, as the journal calculates it."""
     capital = row["entry_price"] * cfg.lots * cfg.barrels_per_lot
-    notes = (f"Paper trade{', reversal' if row['reversal'] else ''}. Entry {row['entry_time']:%H:%M:%S}, exit {row['exit_time']:%H:%M:%S} by {_reason(row, cfg)}. "
+    notes = (f"{'Live mode, estimated fills: check Kite' if estimated else 'Paper trade'}{', reversal' if row['reversal'] else ''}. Entry {row['entry_time']:%H:%M:%S}, exit {row['exit_time']:%H:%M:%S} by {_reason(row, cfg)}. "
              f"Range {inr(row['orb_low'])} to {inr(row['orb_high'])}, stop {inr(row['stop'])}."
              + (f" Flags: {row['flags']}." if row["flags"] else ""))
     return {
@@ -41,7 +41,7 @@ def journal_entry(row: dict, cfg: CrudeOrbSettings) -> dict:
     }
 
 
-def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str) -> list[tuple[str, str]]:
+def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str, estimated: bool = False) -> list[tuple[str, str]]:
     """(heading, text) pairs: the evening, then details and journal entry of each trade, then the overall `summary`."""
     first, units = rows[0], cfg.lots * cfg.barrels_per_lot
     total = {k: sum(r[k] for r in rows) for k in ("points", "charges", "net_pnl")}
@@ -63,7 +63,7 @@ def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str) -> lis
             f"Before charges: {rs(r['points'] * units, sign=True)}\n"
             f"Charges: {rs(r['charges'], 2)} (brokerage {rs(r['brokerage'], 2)})"
             + (f"\nFlags: {r['flags']}" if r["flags"] else "")))
-        e = journal_entry(r, cfg)
+        e = journal_entry(r, cfg, estimated)
         fields.append((f"📒 Journal entry {r['trade_no']}", "```\n" + "\n".join(f"{name}: {value}" for name, value in (
             ("Symbol", e["symbol"]), ("Contract", e["contract"]), ("Type", e["type"]), ("Entry date", e["entryDate"]), ("Exit date", e["exitDate"]),
             ("Entry price", inr(e["entryPrice"])), ("Exit price", inr(e["exitPrice"])), ("Lots", e["lots"]), ("Lot multiplier", e["lotMultiplier"]),

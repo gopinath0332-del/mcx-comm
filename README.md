@@ -1,6 +1,6 @@
 # mcx-comm: MCX Crude Oil Mini
 
-Opening range breakout (ORB) strategy for MCX Crude Oil Mini futures, using Zerodha Kite prices. It backtests on stored candles and paper trades on live prices. **It trades on paper unless you set `CRUDE_LIVE_ORDER_PLACEMENT=true` in `.env`.**
+Opening range breakout (ORB) strategy for MCX Crude Oil Mini futures, using Zerodha Kite prices. It backtests on stored candles and trades each evening on live prices. **`CRUDE_LIVE_ORDER_PLACEMENT` in `.env` sets the mode: `false` (default) is paper mode, `true` is live mode with real orders.**
 
 ## Strategy in short
 
@@ -36,20 +36,20 @@ Run the download before each contract expires. Kite drops minute data at expiry.
 
 [tradingview/crude_oil_mini_orb.pine](tradingview/crude_oil_mini_orb.pine) has the same rules for a longer history. Paste it into the Pine Editor on a 5-minute chart of `MCX:CRUDEOILM1!`. To check it, open the January 2027 contract instead and test 20 October to 24 December 2026. The Python engine on the same 5-minute candles gives 69 trades, -147 points and -₹6,378 with the target, and 68 trades, +609 points and +₹1,249 with break-even at 8 points (both at the script's 0.044% cost per side).
 
-## Paper trading on the Raspberry Pi
+## Evening trading on the Raspberry Pi
 
-`crude-paper.timer` starts `scripts/paper_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
+`crude-orb.timer` starts `scripts/trade_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
 
-After square-off it saves the evening's trades in `data/crude_paper/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade, then the overall figures since the first evening. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
+After square-off it saves the evening's trades in `data/crude_orb/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade, then the overall figures since the first evening. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
 
 ```bash
 ./deploy/setup_pi.sh                                   # first installation, from /home/pi/mcx-comm
 ./restart.sh                                           # start or restart, also after a git pull
 ./stop.sh                                              # stop until the next ./restart.sh
-systemctl list-timers crude-paper.timer                # next start
-sudo journalctl -u crude-paper -f                      # follow a run
-.venv/bin/python scripts/paper_crude_orb.py --report   # rebuild reports/crude_orb_paper/
-.venv/bin/python scripts/view_logs.py                  # logs/crude_paper (--trades, --errors, --follow)
+systemctl list-timers crude-orb.timer                # next start
+sudo journalctl -u crude-orb -f                      # follow a run
+.venv/bin/python scripts/trade_crude_orb.py --report   # rebuild reports/crude_orb_daily/
+.venv/bin/python scripts/view_logs.py                  # logs/crude_orb (--trades, --errors, --follow)
 ```
 
 ## Live trading
@@ -60,7 +60,7 @@ Off by default. The same evening run sends real orders (MIS, 1 lot) when `.env` 
 CRUDE_LIVE_ORDER_PLACEMENT=true
 ```
 
-The flag is read when the run starts, so change it before 16:50. The name differs from the old gold engine's `LIVE_ORDER_PLACEMENT` on purpose: that line has no effect here. Paper records continue as before, and every live order is written to `data/crude_live/`.
+The flag is read when the run starts, so change it before 16:50. The name differs from the old gold engine's `LIVE_ORDER_PLACEMENT` on purpose: that line has no effect here. The daily report continues in live mode, but its prices are the strategy's estimates and are labelled so. Real fills arrive in the messages that start with LIVE, and every live order is written to `data/crude_live/`.
 
 **Not yet proven with real money.** It has only been tested against a fake exchange. Before the first live evening:
 
@@ -78,13 +78,13 @@ Switching the flag off during a trade blocks new entries only. The open trade is
 |---|---|
 | `config/settings.yml` | All strategy parameters |
 | `config/mcx_calendar.yml`, `config/mcx_charges.yml` | Holidays and half days (add each new year), charge rates |
-| `src/orb_strategy.py` | The rules, shared by backtest and paper trading |
+| `src/orb_strategy.py` | The rules, shared by backtest and the evening run |
 | `src/orb_session.py` | Day times, opening range, trade table |
-| `src/orb_paper.py` | Live paper trading and restart recovery |
+| `src/orb_day.py` | One evening on live prices, and restart recovery |
 | `src/orb_journal.py` | Journal entries and the end-of-day Discord message |
 | `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
-| `data/crude_paper/` | Recorded prices, day records and journal entries (not in git) |
+| `data/crude_orb/` | Recorded prices, day records and journal entries (not in git) |
 | `tradingview/` | The rules as a TradingView strategy |
 | `data/crude_live/` | Record of every live order (not in git) |
 

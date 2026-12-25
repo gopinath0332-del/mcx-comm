@@ -9,6 +9,6 @@ if [ -f "$log" ] && grep -q '"event": "send"' "$log" && ! grep -q '"event": "set
     echo "Check positions and orders in Kite and close them yourself."
 fi
 
-sudo systemctl disable --now crude-paper.timer
-sudo systemctl stop crude-paper.service
+sudo systemctl disable --now crude-orb.timer
+sudo systemctl stop crude-orb.service
 echo "Trading stopped. Start it again with ./restart.sh"

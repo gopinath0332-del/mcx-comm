@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 from kiteconnect.exceptions import TokenException
 
-import scripts.paper_crude_orb as script
+import scripts.trade_crude_orb as script
 from config.settings import get_settings
 from src.mcx_calendar import MCXCalendar
 from src.orb_live import LiveTrader, load_events, unsettled
-from src.orb_paper import FEED_DEAD, FEED_UP, FeedLost, PaperDay, run_evening, save_record
-from tests.test_orb_paper import CFG, CONTRACT, DAY, HOLD, FakeFeed, FakeKite, at, tick
+from src.orb_day import FEED_DEAD, FEED_UP, FeedLost, TradingDay, run_evening, save_record
+from tests.test_orb_day import CFG, CONTRACT, DAY, HOLD, FakeFeed, FakeKite, at, tick
 
 SYMBOL = CONTRACT["tradingsymbol"]
 SESSION = MCXCalendar().session(DAY)
@@ -123,7 +123,7 @@ def live_evening(tmp, prices, ex=None, start="16:50:00", hooks=None, entries=Tru
     feed = Feed([(start, FEED_UP), *((w, tick(w, p) if isinstance(p, int) else p) for w, p in prices)], start, ex, hooks)
     say = lambda text, urgent=False: said.append(("! " if urgent else "") + text)
     live = LiveTrader(ex, SYMBOL, DAY, cfg, str(tmp / "live"), say, feed.clock, entries, feed.sleep)
-    day = PaperDay(SESSION, CONTRACT, cfg, str(tmp / "paper"), lambda s: None, feed.now)
+    day = TradingDay(SESSION, CONTRACT, cfg, str(tmp / "paper"), lambda s: None, feed.now)
     run_evening(day, ex, feed, feed.clock, live)
     done = live.finish(at("23:40:00"), at("23:55:00")) if finish else None
     return ex, said, done
@@ -349,7 +349,7 @@ def test_runner_builds_the_live_trader_only_when_asked(tmp_path, monkeypatch, fl
     monkeypatch.setattr(script, "clock", lambda: now)
     monkeypatch.setattr(script, "authenticate", lambda *a: Exchange())
     monkeypatch.setattr(script, "LiveTrader", lambda *a: made.append(a[-1]) or LiveTrader(*a))
-    monkeypatch.setattr(script, "PaperDay", stop)
+    monkeypatch.setattr(script, "TradingDay", stop)
     save_record(str(tmp_path / "paper"), DAY, {"contract": SYMBOL, "token": 1, "expiry": "2027-01-19", "status": "running"})
     if pending:
         (tmp_path / "live").mkdir()

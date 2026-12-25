@@ -1,5 +1,5 @@
 [Unit]
-Description=Start Crude Oil Mini paper trading every weekday evening
+Description=Start Crude Oil Mini ORB trading every weekday evening
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 16:50:00 Asia/Kolkata
