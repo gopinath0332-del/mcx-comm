@@ -19,7 +19,7 @@ import os
 import re
 from typing import Optional
 import yaml
-from pydantic import field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SETTINGS_YML_PATH = os.path.join(os.path.dirname(__file__), "settings.yml")
@@ -318,3 +318,33 @@ class Settings(BaseSettings):
 
 def get_settings(yaml_path: str = SETTINGS_YML_PATH) -> Settings:
     return Settings.load(yaml_path=yaml_path)
+
+
+class CrudeOrbSettings(BaseModel):
+    """`crude_orb` section of settings.yml. Needs no secrets, so backtests run without .env."""
+    model_config = {"extra": "forbid"}
+
+    instrument: str
+    range_start: str
+    range_end: str
+    max_entries_per_day: int = Field(ge=1, le=2)   # the rules define one entry and one reversal
+    lots: int
+    barrels_per_lot: int
+    tick_size: float
+    risk_reward: float
+    slippage_ticks: float
+    square_off_minutes_before_close: int
+    entry_cutoff_minutes_before_square_off: int
+    rollover_days: int
+    initial_capital: float
+    min_traded_range_minutes: int
+    allow_far_month: bool
+    data_dir: str
+    report_dir: str
+    paper_dir: str
+    paper_report_dir: str
+
+
+def get_crude_orb_settings(yaml_path: str = SETTINGS_YML_PATH) -> CrudeOrbSettings:
+    with open(yaml_path, "r", encoding="utf-8") as f:
+        return CrudeOrbSettings(**yaml.safe_load(f)["crude_orb"])

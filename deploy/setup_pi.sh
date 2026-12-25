@@ -33,9 +33,10 @@ if [ ! -f .env ]; then
 fi
 
 # 6. Install systemd service
-sudo cp deploy/mcx-comm.service /etc/systemd/system/
+sudo cp deploy/mcx-comm.service deploy/crude-paper.service deploy/crude-paper.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable mcx-comm.service
+sudo systemctl enable --now crude-paper.timer
 
 echo ""
 echo "=== Setup complete ==="

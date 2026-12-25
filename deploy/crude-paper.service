@@ -1,0 +1,15 @@
+[Unit]
+Description=Crude Oil Mini ORB paper trading (one evening, places no orders)
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/mcx-comm
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/mcx-comm/.venv/bin/python scripts/paper_crude_orb.py
+Restart=on-failure
+RestartSec=20
+StandardOutput=journal
+StandardError=journal

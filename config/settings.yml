@@ -48,3 +48,28 @@ heartbeat:
 
 logging:
   level: "INFO"
+
+# ------------------------------------------------------------
+# Crude Oil Mini ORB (backtest only; the gold engine ignores this)
+# Rules: doc/CRUDE_OIL_MINI_ORB_STRATEGY.md
+# ------------------------------------------------------------
+crude_orb:
+  instrument: "CRUDEOILM"
+  range_start: "17:00"
+  range_end: "18:00"
+  max_entries_per_day: 2
+  lots: 1
+  barrels_per_lot: 10            # Kite reports lot_size 1 (orders are in lots), so the P&L multiplier lives here
+  tick_size: 1.0
+  risk_reward: 2.0
+  slippage_ticks: 1              # per fill
+  square_off_minutes_before_close: 15
+  entry_cutoff_minutes_before_square_off: 60
+  rollover_days: 3               # trade a contract only with more than this many days to expiry
+  initial_capital: 100000
+  min_traded_range_minutes: 45   # skip a day if fewer range minutes had trades
+  allow_far_month: true          # without front-month data, use the next contract that has data (tagged)
+  data_dir: "../backtest-data/crudeoilm-mcx"
+  report_dir: "reports/crude_orb"
+  paper_dir: "data/crude_paper"            # recorded ticks and day records of paper trading
+  paper_report_dir: "reports/crude_orb_paper"

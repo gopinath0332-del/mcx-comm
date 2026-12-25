@@ -1,0 +1,41 @@
+# MCX non-agri trading calendar. Closing time comes from US daylight saving
+# (23:30 while New York is on DST, else 23:55); entries here always win.
+# Sources: MCX circular MCX/TRD/636/2025 (2026 list). 2027: MCX/TRD/719/2026, read through
+# two matching secondary lists (dhan.co and a GitHub calendar), as MCX blocks scripted access to the PDF.
+# A year must be in confirmed_years, with its half days checked, before it can be traded.
+confirmed_years: [2026, 2027]
+
+closed:
+  - 2026-01-26
+  - 2026-04-03
+  - 2026-10-02
+  - 2026-12-25
+  - 2027-01-26
+  - 2027-03-26
+  - 2027-10-29   # Muhurat session only
+
+evening_only:    # opens 17:00
+  - 2026-03-03
+  - 2026-03-26
+  - 2026-03-31
+  - 2026-04-14
+  - 2026-05-01
+  - 2026-05-28
+  - 2026-06-26
+  - 2026-09-14
+  - 2026-10-20
+  - 2026-11-10
+  - 2026-11-24
+  - 2027-03-10
+  - 2027-03-22
+  - 2027-04-14
+  - 2027-04-15
+  - 2027-04-19
+  - 2027-05-17
+  - 2027-06-16
+
+morning_only:    # closes 17:00
+  - 2026-01-01
+  - 2027-01-01
+
+special: {}      # e.g. 2026-11-08: {open: "18:00", close: "19:15"}

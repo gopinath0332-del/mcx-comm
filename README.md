@@ -119,6 +119,29 @@ python main.py
 
 ---
 
+## Crude Oil Mini ORB backtest
+
+Separate from the live gold engine, and it places no orders. Rules: `doc/CRUDE_OIL_MINI_ORB_STRATEGY.md`. Settings: `crude_orb` in `config/settings.yml`. Trading days and half days: `config/mcx_calendar.yml` (add each new year).
+
+```bash
+python scripts/fetch_crude_data.py      # read-only Kite download to ../backtest-data/crudeoilm-mcx
+python scripts/backtest_crude_orb.py    # offline, writes reports/crude_orb/
+```
+
+### Paper trading
+
+`scripts/paper_crude_orb.py` follows live prices for one evening and places no orders. On the Pi, `crude-paper.timer` starts it at 16:50 on weekdays. Logs are in `logs/crude_paper/`, recorded days in `data/crude_paper/`.
+
+```bash
+sudo cp deploy/crude-paper.service deploy/crude-paper.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now crude-paper.timer
+systemctl list-timers crude-paper.timer            # next start
+sudo journalctl -u crude-paper -f                  # follow a run
+.venv/bin/python scripts/paper_crude_orb.py --report   # rebuild the report
+```
+
+---
+
 ## Logging & Debugging
 
 The engine features a multi-destination logging architecture stored in `logs/` (with daily rotation and 30-day retention):

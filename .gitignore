@@ -13,3 +13,5 @@ data/live_trades.csv
 logs/
 *.log
 data/backtest/
+reports/
+data/crude_paper/

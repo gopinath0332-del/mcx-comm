@@ -1,0 +1,192 @@
+"""
+scripts/paper_crude_orb.py
+==========================
+Paper trade the Crude Oil Mini ORB rules for one evening on live Kite prices. Reads prices
+only and cannot place orders, whatever LIVE_ORDER_PLACEMENT says. systemd starts it at 16:50
+on weekdays; it stops by itself after square-off (deploy/crude-paper.timer).
+
+Usage:
+  python scripts/paper_crude_orb.py            # run this evening
+  python scripts/paper_crude_orb.py --report   # rebuild the report from recorded days, offline
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import logging
+import os
+import queue
+import sys
+import time
+from datetime import datetime, timedelta
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from config.settings import CrudeOrbSettings, get_crude_orb_settings
+from src.formatting import rs
+from src.mcx_calendar import IST, MCXCalendar
+from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, PaperDay, load_record, results, run_evening,
+                           save_candles, save_record)
+from src.orb_report import metrics, render_html
+from src.orb_session import crude_futures, day_times
+from src.orb_strategy import select_contract
+
+logger = logging.getLogger("paper_crude_orb")
+EARLY = timedelta(minutes=15)
+
+
+def clock() -> datetime:
+    return datetime.now(tz=IST)
+
+
+def write_report(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now: datetime) -> str:
+    """Writes report.html and trades.csv; returns a short summary."""
+    trades, days, tested = results(folder, cfg, calendar, now)
+    if days.empty:
+        return "No finished paper days yet."
+    used = int(days["status"].isin(["traded", "no breakout"]).sum())
+    if trades.empty:
+        return f"{len(days)} evenings so far, {used} usable, no trades yet."
+    out = os.path.join(ROOT, cfg.paper_report_dir)
+    os.makedirs(out, exist_ok=True)
+    trades.to_csv(os.path.join(out, "trades.csv"), index=False)
+    with open(os.path.join(out, "report.html"), "w", encoding="utf-8") as fh:
+        fh.write(render_html(trades, days, cfg, [], tested))
+    m, last = metrics(trades, cfg.initial_capital), days.iloc[-1]
+    today = trades[trades["date"] == last["date"]]
+    return (f"{last['date']:%d %b}: {last['status']}, {len(today)} trades, net {rs(today['net_pnl'].sum(), sign=True)}.\n"
+            f"Since the start: {used} usable evenings of {len(days)}, {m['trades']} trades, win rate {m['win_rate']:.0f}%, "
+            f"net {rs(m['net'], sign=True)} after charges.")
+
+
+def authenticate(secrets, deadline: datetime, notify):
+    """Kite client with a token that works, or None if there is none by the deadline."""
+    from src.kite_auth import build_authenticated_kite
+
+    warned = False
+    while True:
+        try:
+            kite = build_authenticated_kite(secrets.kite_api_key, secrets.reload_credentials())
+            kite.profile()
+            return kite
+        except Exception as exc:
+            logger.warning("Kite login check failed: %s", exc)
+        if not warned:
+            notify("Kite token is not valid. On NSE holidays the morning login does not run: run auto_login.py --force in nifty-strike-engine.")
+            warned = True
+        if clock() >= deadline:
+            return None
+        time.sleep(30)
+
+
+def open_feed(secrets, token: int):
+    """Start the live feed in its own thread. The returned queue gets ticks and connection events."""
+    from kiteconnect import KiteTicker
+
+    feed: queue.Queue = queue.Queue()
+    ticker = KiteTicker(secrets.kite_api_key, secrets.kite_access_token)
+
+    def on_connect(ws, _response) -> None:
+        ws.subscribe([token])
+        ws.set_mode(ws.MODE_FULL, [token])
+        feed.put(FEED_UP)
+
+    ticker.on_connect = on_connect
+    ticker.on_ticks = lambda _ws, ticks: [feed.put(t) for t in ticks if t["instrument_token"] == token]
+    ticker.on_error = lambda _ws, code, reason: logger.warning("Feed error %s: %s", code, reason)
+    ticker.on_close = lambda _ws, code, reason: logger.warning("Feed closed %s: %s", code, reason)
+    ticker.on_noreconnect = lambda _ws: feed.put(FEED_DEAD)
+    ticker.connect(threaded=True)
+    return ticker, feed
+
+
+def run(cfg: CrudeOrbSettings, folder: str, secrets, notify) -> None:
+    calendar, now = MCXCalendar(), clock()
+    session = calendar.session(now.date())
+    times = day_times(session, cfg) if session else None
+    if times is None:
+        logger.info("No evening session today.")
+        return
+    if now < times.start - EARLY:
+        logger.info("Too early. The timer starts this at 16:50.")
+        return
+    record = load_record(folder, now.date())
+    if (record and record["status"] != RUNNING) or (now >= times.square_off and not record):
+        logger.info("Nothing to do: today is finished.")
+        return
+
+    kite = authenticate(secrets, times.square_off if record else times.end, notify)
+    if kite is None:
+        if not record:
+            save_record(folder, now.date(), {"status": "no valid Kite token"})
+        notify("No paper trading today: no valid Kite token.")
+        return
+    if record:
+        contract = {"tradingsymbol": record["contract"], "instrument_token": record["token"], "expiry": record["expiry"]}
+    else:
+        contract = select_contract(crude_futures(kite, cfg), now.date(), cfg.rollover_days)
+    day = PaperDay(session, contract, cfg, folder, notify, clock())
+    if not day.restarted:
+        notify(f"Watching {contract['tradingsymbol']} tonight. Square-off at {times.square_off:%H:%M}.")
+    ticker, feed = open_feed(secrets, contract["instrument_token"])
+    try:
+        run_evening(day, kite, feed, clock)
+    finally:
+        ticker.close()
+
+    time.sleep(20)      # let Kite finish the last candle
+    try:
+        save_candles(kite, folder, cfg, calendar, clock())
+    except Exception as exc:
+        logger.warning("Candles not saved, will retry tomorrow: %s", exc)
+    if day.record["status"] == DONE:
+        notify(write_report(folder, cfg, calendar, clock()))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--report", action="store_true", help="Only rebuild the report from recorded days")
+    args = parser.parse_args()
+    cfg = get_crude_orb_settings()
+    folder = os.path.join(ROOT, cfg.paper_dir)
+    if args.report:
+        print(write_report(folder, cfg, MCXCalendar(), clock()))
+        return
+
+    from config.settings import get_settings
+    from src.discord_notifier import DiscordNotifier
+    from src.logger import setup_logging
+
+    os.makedirs(folder, exist_ok=True)
+    lock = open(os.path.join(folder, ".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("Another paper run is active.")
+    # Own folder: the gold engine rotates logs/, and logs/trades.log there is its real-money record.
+    setup_logging(log_dir=os.path.join(ROOT, "logs", "crude_paper"))
+    secrets = get_settings()
+    notifier = DiscordNotifier(secrets.discord_webhook_url, live_order_placement=False, name="Crude ORB paper")
+
+    def notify(text: str) -> None:
+        logger.info(text)
+        notifier.info(text)
+
+    try:
+        run(cfg, folder, secrets, notify)
+    except FeedLost as exc:
+        logger.error("Restarting: %s", exc)
+        notifier.warning(f"Crude ORB paper: {exc}. Restarting.")
+        sys.exit(1)
+    except Exception as exc:
+        logger.critical("Paper run failed", exc_info=True)
+        notifier.error(f"Crude ORB paper run failed: {type(exc).__name__}: {exc}")
+        sys.exit(1)
+    finally:
+        notifier.stop(wait=15)
+
+
+if __name__ == "__main__":
+    main()

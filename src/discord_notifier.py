@@ -56,7 +56,9 @@ class DiscordNotifier:
     Formats and delivers Discord webhook embeds asynchronously.
     """
 
-    def __init__(self, webhook_url: str, live_order_placement: bool = False) -> None:
+    def __init__(self, webhook_url: str, live_order_placement: bool = False,
+                 name: str = "MCX Gold Engine") -> None:
+        self._name = name
         self._url  = webhook_url.strip() if webhook_url else ""
         self._live = live_order_placement
         self._q: queue.Queue[dict | None] = queue.Queue(maxsize=500)
@@ -275,10 +277,12 @@ class DiscordNotifier:
             mode=self._live,
         )
 
-    def stop(self) -> None:
-        """Signal the background worker to exit cleanly."""
+    def stop(self, wait: float = 0) -> None:
+        """Signal the background worker to exit; `wait` seconds for queued messages to go out."""
         if self._worker_thread and self._worker_thread.is_alive():
             self._q.put(None)  # sentinel
+            if wait:
+                self._worker_thread.join(wait)
 
     # ------------------------------------------------------------------
     # Internal send helpers
@@ -306,7 +310,7 @@ class DiscordNotifier:
                 "color": color,
                 "fields": embed_fields,
                 "footer": {
-                    "text": f"MCX Gold Engine • {_MODE_LABEL[mode]} • {datetime.now(tz=IST).strftime('%Y-%m-%d %H:%M IST')}"
+                    "text": f"{self._name} • {_MODE_LABEL[mode]} • {datetime.now(tz=IST).strftime('%Y-%m-%d %H:%M IST')}"
                 },
             }]
         }
