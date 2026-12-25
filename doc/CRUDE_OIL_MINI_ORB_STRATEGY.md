@@ -334,7 +334,19 @@ Not included: income tax, the Kite Connect subscription, and Zerodha's ₹50 + G
 
 ## 12. Zerodha order execution architecture
 
-This section is design only. Live trading is **not** part of Phase 2.
+**Built on 25 December 2026 in `src/orb_live.py`, off by default, and tested only against a fake exchange.** It is switched on with `CRUDE_LIVE_ORDER_PLACEMENT=true` in `.env`. What was built differs from the design below in these points:
+
+| Topic | As built |
+|---|---|
+| Order types | Entries and exits are limit orders priced 1% through the market, and the stop is a stop-limit with the same allowance. No market or stop-market order is used, so `market_protection` is not needed |
+| Early exit | The stop is modified into a limit that fills at once. If that is refused or ignored, it is cancelled and a new exit is sent |
+| Target | Follows the paper trade's fill, not the real fill, so a restart repeats the same decisions. The difference is a few points |
+| Old signals | An entry signal older than 60 seconds, or the first price after a feed interruption, is not traded |
+| Stop filled on a price the feed did not show | The live trade is over. A reversal follows only when the feed shows the cross |
+| Recovery | Each order has a tag and is written to `data/crude_live/` before it is sent. Kite's order book decides what happened. No tag is sent twice |
+| Margin | Not checked beforehand. Zerodha rejects the entry and an alert is sent |
+
+Still to verify with real orders: that a stop-limit can be modified into a limit on MCX (the cancel path covers a refusal), and that order quantity is in lots.
 
 ### Can Zerodha hold both exits?
 
@@ -540,11 +552,11 @@ Without its single best trade every row is a loss, and at 3 ticks of slippage ev
 
 **Calendar:** 2026 and 2027 are complete. The 2027 half days come from two matching secondary lists that cite MCX circular MCX/TRD/719/2026, because MCX blocks scripted access to the PDF. Add the 2023 to 2025 holidays before using Fyers history.
 
-**Connecting to live trading later:** `src/orb_strategy.py` holds the rules without data or order code, and paper trading (section 17) now runs them on live ticks. Live trading still needs the order handling in section 12 and the checks listed there. None of that is built.
+**Connecting to live trading later:** `src/orb_strategy.py` holds the rules without data or order code, and paper trading (section 17) now runs them on live ticks. Live trading still needs the order handling in section 12 and the checks listed there. That handling was added later and is off by default (section 12).
 
 ## 17. Paper trading
 
-Planned for about three months from 28 December 2026. It uses the same rules code as the backtest and contains no order code, so it cannot place trades.
+Planned for about three months from 28 December 2026. It uses the same rules code as the backtest. It places no orders unless the live flag is on (section 12).
 
 | Step | What happens |
 |---|---|

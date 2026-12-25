@@ -6,14 +6,15 @@ MCX Crude Oil Mini opening range breakout: backtest and paper trading on Zerodha
 
 - Tests: `./venv/bin/python -m pytest -q` (all offline, about 1 s). Run them after every change.
 - Backtest: `./venv/bin/python scripts/backtest_crude_orb.py` (offline).
-- `scripts/fetch_crude_data.py` and `scripts/paper_crude_orb.py` make read-only calls to Kite.
+- `scripts/fetch_crude_data.py` and `scripts/paper_crude_orb.py` make read-only calls to Kite, except that the second sends orders when the live flag is on.
 - On the Pi, `crude-paper.timer` runs paper trading on weekday evenings.
 
 ## Hard rules
 
-- There is no order code here. Never add any, and never call Kite order APIs, unless the user asks for live trading.
+- Order code lives only in `src/orb_live.py`, added on the user's request on 25 December 2026. It runs only with `CRUDE_LIVE_ORDER_PLACEMENT=true` in `.env`. Never switch that on, and never call Kite order APIs yourself: tests use a fake exchange.
+- Never go back to the name `LIVE_ORDER_PLACEMENT`: the gold engine used it, and an old `.env` may still say true.
 - Never read out or print `.env`. The access token is borrowed from the `nifty-strike-engine` `.env` (`NSE_ENV_PATH`) and is never generated here.
-- `data/crude_paper/` is the only record of paper trading and cannot be recreated. Never delete or edit it.
+- `data/crude_paper/` is the only record of paper trading and `data/crude_live/` of live orders. Neither can be recreated. Never delete or edit them.
 - `data/state.json` and `logs/trades.log`, where they still exist, are the old gold engine's position and trade records. Never delete or edit them.
 
 ## Things that aren't obvious

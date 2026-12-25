@@ -1,5 +1,5 @@
 [Unit]
-Description=Crude Oil Mini ORB paper trading (one evening, places no orders)
+Description=Crude Oil Mini ORB trading (one evening; real orders only if CRUDE_LIVE_ORDER_PLACEMENT=true in .env)
 Wants=network-online.target
 After=network-online.target time-sync.target
 

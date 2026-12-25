@@ -1,8 +1,8 @@
 """
 src/orb_paper.py
 ================
-Paper trading for the Crude Oil Mini ORB rules on live prices. It only reads prices:
-there is no order code here and none may be added.
+Paper trading for the Crude Oil Mini ORB rules on live prices. It only reads prices.
+Live trading runs the same way and hands the decisions to src/orb_live.py, the only file with order code.
 
 Every accepted tick is appended to ticks/<date>.csv. Trades are never stored: they are
 always recomputed by replaying that file, which is also how a restart recovers.
@@ -238,7 +238,7 @@ def _engine(record: dict, times, cfg: CrudeOrbSettings) -> OrbDay:
     return OrbDay(record["high"], record["low"], times.cutoff, times.square_off, order_params(cfg, cfg.slippage_ticks, bar_length=timedelta(0)))
 
 
-def run_evening(day: PaperDay, kite, feed, clock: Callable[[], datetime]) -> bool:
+def run_evening(day: PaperDay, kite, feed, clock: Callable[[], datetime], live=None) -> bool:
     """Watch prices until square-off. False if the day was given up. Raises FeedLost if prices stop."""
     heard = clock()
     next_try = day.times.end + RANGE_DELAY
@@ -265,6 +265,8 @@ def run_evening(day: PaperDay, kite, feed, clock: Callable[[], datetime]) -> boo
             next_try = clock() + RETRY
         if day.record["status"] != RUNNING:
             return False
+        if live and day.engine:
+            live.sync(day.engine)
     day.close(clock())
     return True
 

@@ -1,8 +1,8 @@
 """
 scripts/paper_crude_orb.py
 ==========================
-Paper trade the Crude Oil Mini ORB rules for one evening on live Kite prices. Reads prices
-only and cannot place orders. systemd starts it at 16:50
+Trade the Crude Oil Mini ORB rules for one evening on live Kite prices. On paper by default; with
+CRUDE_LIVE_ORDER_PLACEMENT=true in .env it also sends real orders (src/orb_live.py). systemd starts it at 16:50
 on weekdays; it stops by itself after square-off (deploy/crude-paper.timer).
 
 Usage:
@@ -27,6 +27,7 @@ sys.path.insert(0, ROOT)
 from config.settings import CrudeOrbSettings, get_crude_orb_settings
 from src.formatting import rs
 from src.mcx_calendar import IST, MCXCalendar
+from src.orb_live import LiveTrader, unsettled
 from src.orb_paper import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, PaperDay, load_record, results, run_evening,
                            save_candles, save_record)
 from src.orb_report import metrics, render_html
@@ -102,7 +103,8 @@ def open_feed(secrets, token: int):
     return ticker, feed
 
 
-def run(cfg: CrudeOrbSettings, folder: str, secrets, notify) -> None:
+def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_folder: str = "") -> None:
+    """`say(text, urgent=False)` reports live orders. Without it, only paper trading is possible."""
     calendar, now = MCXCalendar(), clock()
     session = calendar.session(now.date())
     times = day_times(session, cfg) if session else None
@@ -113,12 +115,19 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify) -> None:
         logger.info("Too early. The timer starts this at 16:50.")
         return
     record = load_record(folder, now.date())
-    if (record and record["status"] != RUNNING) or (now >= times.square_off and not record):
+    # An open live trade is managed to its end, whatever the flag or the paper record says.
+    pending = bool(say) and unsettled(live_folder, now.date())
+    finished = bool(record) and record["status"] != RUNNING
+    if not pending and (finished or (now >= times.square_off and not record)):
         logger.info("Nothing to do: today is finished.")
         return
 
-    kite = authenticate(secrets, times.square_off if record else times.end, notify)
+    kite = authenticate(secrets, session.close if pending else times.square_off if record else times.end,
+                        (lambda text: say(text, urgent=True)) if pending else notify)
     if kite is None:
+        if pending:
+            say("A live trade may be open and there is no valid Kite token. Close it in Kite now.", urgent=True)
+            raise RuntimeError("no valid Kite token with a live trade open")
         if not record:
             save_record(folder, now.date(), {"status": "no valid Kite token"})
         notify("No paper trading today: no valid Kite token.")
@@ -127,14 +136,25 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify) -> None:
         contract = {"tradingsymbol": record["contract"], "instrument_token": record["token"], "expiry": record["expiry"]}
     else:
         contract = select_contract(crude_futures(kite, cfg), now.date(), cfg.rollover_days)
+    live = None
+    if say and (secrets.crude_live_order_placement or pending):
+        live = LiveTrader(kite, contract["tradingsymbol"], now.date(), cfg, live_folder, say, clock, secrets.crude_live_order_placement)
+        if finished:
+            live.finish(times.square_off, session.close)
+            return
+        say(f"Real orders are ON: {contract['tradingsymbol']}, {cfg.lots} lot, MIS." if secrets.crude_live_order_placement
+            else "Real orders are switched off. Only the trade that is still open will be managed.")
+        live.check_start()
     day = PaperDay(session, contract, cfg, folder, notify, clock())
     if not day.restarted:
         notify(f"Watching {contract['tradingsymbol']} tonight. Square-off at {times.square_off:%H:%M}.")
     ticker, feed = open_feed(secrets, contract["instrument_token"])
     try:
-        run_evening(day, kite, feed, clock)
+        run_evening(day, kite, feed, clock, live)
     finally:
         ticker.close()
+    if live:
+        live.finish(times.square_off, session.close)
 
     time.sleep(20)      # let Kite finish the last candle
     try:
@@ -151,7 +171,7 @@ def main() -> None:
     args = parser.parse_args()
     cfg = get_crude_orb_settings()
     if cfg.profit_exit != "target":     # live ticks carry no Supertrend line: trades would have no profit exit
-        raise SystemExit("Paper trading supports only profit_exit: target")
+        raise SystemExit("Paper and live trading support only profit_exit: target")
     folder = os.path.join(ROOT, cfg.paper_dir)
     if args.report:
         print(write_report(folder, cfg, MCXCalendar(), clock()))
@@ -166,25 +186,34 @@ def main() -> None:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit("Another paper run is active.")
+        raise SystemExit("Another run is active.")
     # Own folder: logs/trades.log is the trade record of the former gold engine.
     setup_logging(log_dir=os.path.join(ROOT, "logs", "crude_paper"))
     secrets = get_settings()
-    notifier = DiscordNotifier(secrets.discord_webhook_url, name="Crude ORB paper")
+    live_folder = os.path.join(ROOT, cfg.live_dir)
+    on = secrets.crude_live_order_placement or unsettled(live_folder, clock().date())
+    notifier = DiscordNotifier(secrets.discord_webhook_url, name="Crude ORB", live=on)
 
     def notify(text: str) -> None:
+        text = f"Paper: {text}" if on else text
         logger.info(text)
         notifier.info(text)
 
+    def say(text: str, urgent: bool = False) -> None:
+        logger.log(logging.ERROR if urgent else logging.INFO, "LIVE: %s", text)
+        (notifier.error if urgent else notifier.info)(f"LIVE: {text}")
+
+    logger.info("Live orders are %s.", "ON" if secrets.crude_live_order_placement else "off")
+
     try:
-        run(cfg, folder, secrets, notify)
+        run(cfg, folder, secrets, notify, say, live_folder)
     except FeedLost as exc:
         logger.error("Restarting: %s", exc)
-        notifier.warning(f"Crude ORB paper: {exc}. Restarting.")
+        notifier.warning(f"Crude ORB: {exc}. Restarting.")
         sys.exit(1)
     except Exception as exc:
-        logger.critical("Paper run failed", exc_info=True)
-        notifier.error(f"Crude ORB paper run failed: {type(exc).__name__}: {exc}")
+        logger.critical("Run failed", exc_info=True)
+        notifier.error(f"Crude ORB run failed: {type(exc).__name__}: {exc}")
         sys.exit(1)
     finally:
         notifier.stop(wait=15)

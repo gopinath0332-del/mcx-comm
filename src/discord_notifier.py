@@ -39,8 +39,8 @@ class DiscordNotifier:
     Formats and delivers Discord webhook embeds asynchronously.
     """
 
-    def __init__(self, webhook_url: str, name: str) -> None:
-        self._name = name
+    def __init__(self, webhook_url: str, name: str, live: bool = False) -> None:
+        self._name = f"{name} • {'🔴 LIVE' if live else '🟡 PAPER'}"
         self._url  = webhook_url.strip() if webhook_url else ""
         self._q: queue.Queue[dict | None] = queue.Queue(maxsize=500)
         self._session = requests.Session()
@@ -109,7 +109,7 @@ class DiscordNotifier:
                 "color": color,
                 "fields": embed_fields,
                 "footer": {
-                    "text": f"{self._name} • 🟡 PAPER • {datetime.now(tz=IST).strftime('%Y-%m-%d %H:%M IST')}"
+                    "text": f"{self._name} • {datetime.now(tz=IST).strftime('%Y-%m-%d %H:%M IST')}"
                 },
             }]
         }

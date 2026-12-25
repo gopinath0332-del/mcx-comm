@@ -1,6 +1,6 @@
 # mcx-comm: MCX Crude Oil Mini
 
-Opening range breakout (ORB) strategy for MCX Crude Oil Mini futures, using Zerodha Kite prices. It backtests on stored candles and paper trades on live prices. **It contains no order code and cannot place trades.**
+Opening range breakout (ORB) strategy for MCX Crude Oil Mini futures, using Zerodha Kite prices. It backtests on stored candles and paper trades on live prices. **It trades on paper unless you set `CRUDE_LIVE_ORDER_PLACEMENT=true` in `.env`.**
 
 ## Strategy in short
 
@@ -45,6 +45,26 @@ sudo journalctl -u crude-paper -f                      # follow a run
 .venv/bin/python scripts/view_logs.py                  # logs/crude_paper (--trades, --errors, --follow)
 ```
 
+## Live trading
+
+Off by default. The same evening run sends real orders (MIS, 1 lot) when `.env` contains:
+
+```text
+CRUDE_LIVE_ORDER_PLACEMENT=true
+```
+
+The flag is read when the run starts, so change it before 16:50. The name differs from the old gold engine's `LIVE_ORDER_PLACEMENT` on purpose: that line has no effect here. Paper records continue as before, and every live order is written to `data/crude_live/`.
+
+**Not yet proven with real money.** It has only been tested against a fake exchange. Before the first live evening:
+
+1. Register the Pi's static IP with Zerodha. API orders are refused without it.
+2. Keep enough margin for 1 lot in MIS.
+3. Do not trade the same contract in MIS by hand, and do not cancel the program's orders.
+4. Set the flag on one machine only. Two machines would each send the orders.
+5. Watch the first trades in Kite: a filled entry must be followed within seconds by a stop order in the order book.
+
+Switching the flag off during a trade blocks new entries only. The open trade is still managed to its end. Details: section 12 of the strategy document.
+
 ## Layout
 
 | Path | Contents |
@@ -54,7 +74,9 @@ sudo journalctl -u crude-paper -f                      # follow a run
 | `src/orb_strategy.py` | The rules, shared by backtest and paper trading |
 | `src/orb_session.py` | Day times, opening range, trade table |
 | `src/orb_paper.py` | Live paper trading and restart recovery |
+| `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
 | `data/crude_paper/` | Recorded prices and day records (not in git) |
+| `data/crude_live/` | Record of every live order (not in git) |
 
 The earlier gold strategy was removed on 25 December 2026. Its last version is in git commit `50234a7`.

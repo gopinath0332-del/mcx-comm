@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install or restart Crude Oil Mini paper trading on the Raspberry Pi. Also run this after a git pull.
+# Install or restart Crude Oil Mini trading (paper, or live if .env says so) on the Raspberry Pi. Also run this after a git pull.
 # Safe during an evening: the run resumes from its recorded prices.
 set -euo pipefail
 cd "$(dirname "$0")"

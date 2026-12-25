@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     kite_api_key: str = ""
     kite_access_token: str = ""
     discord_webhook_url: str
+    # Not LIVE_ORDER_PLACEMENT: that was the gold engine's name, and an old .env may still say true.
+    crude_live_order_placement: bool = False
 
     @classmethod
     def load(cls) -> "Settings":
@@ -148,6 +150,9 @@ class CrudeOrbSettings(BaseModel):
     data_dir: str
     report_dir: str
     paper_dir: str
+    live_dir: str
+    live_price_protection_pct: float = Field(gt=0, le=5)
+    live_max_signal_age_seconds: int = Field(ge=1)
     paper_report_dir: str
 
 

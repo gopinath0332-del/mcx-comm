@@ -30,3 +30,7 @@ crude_orb:
   report_dir: "reports/crude_orb"
   paper_dir: "data/crude_paper"            # recorded ticks and day records of paper trading
   paper_report_dir: "reports/crude_orb_paper"
+  # Live orders are switched on in .env with CRUDE_LIVE_ORDER_PLACEMENT, not here
+  live_dir: "data/crude_live"              # record of every live order, one file per day
+  live_price_protection_pct: 1.0           # limit orders may fill this much worse than the current price
+  live_max_signal_age_seconds: 60          # an older entry signal is skipped
