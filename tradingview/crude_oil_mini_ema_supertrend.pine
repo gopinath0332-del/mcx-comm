@@ -1,0 +1,88 @@
+//@version=6
+// Crude Oil Mini EMA + Supertrend, long and short. Use on MCX:CRUDEOILM1!, any timeframe, standard candles.
+//
+//  Long entry : close > trend EMA, Supertrend bullish, fast EMA > slow EMA
+//  Short entry: close < trend EMA, Supertrend bearish, fast EMA < slow EMA
+//  No entry while the trend EMA is flat: it must have moved, up or down, by a set part of the ATR over the last candles.
+//  Entry conditions must hold on two candle closes in a row. Exits need one.
+//  Long exit  : close < trend EMA and Supertrend bearish
+//  Short exit : close > trend EMA and Supertrend bullish
+//
+// Signals are read at the candle close and filled at the next candle's open. There is no stop loss or target.
+// After a position closes, no new entry signal (long or short) is taken for the rest of that day. The day is the one
+// on which the exit was filled, in the exchange's time zone. So a reversal waits at least until the next trading day.
+// Capital, order size, commission and slippage are defaults here; change them in the strategy's Properties tab.
+// Margin is not modelled (margin 0), because a margin call would be an exit that is not in the rules.
+strategy("Crude Oil Mini EMA + Supertrend", overlay = true, pyramiding = 0,
+     initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.percent, commission_value = 0.044, slippage = 1,
+     calc_on_every_tick = false, calc_on_order_fills = false, process_orders_on_close = false,
+     margin_long = 0, margin_short = 0)
+
+// ---- Inputs ----
+string G_EMA = "EMA Settings"
+string G_ST  = "Supertrend Settings"
+string G_VIS = "Visual Settings"
+int   trendLen = input.int(200, "Trend EMA length", minval = 1, group = G_EMA)
+int   fastLen  = input.int(20, "Fast EMA length", minval = 1, group = G_EMA)
+int   slowLen  = input.int(50, "Slow EMA length", minval = 1, group = G_EMA)
+int   flatBars = input.int(20, "Flat check: candles to look back", minval = 1, group = G_EMA)
+float flatAtr  = input.float(0.5, "Flat check: minimum move, times ATR (0 = off)", minval = 0, step = 0.1, group = G_EMA)
+int   stPeriod = input.int(10, "ATR period", minval = 1, group = G_ST)
+float stFactor = input.float(3.0, "Factor", minval = 0.1, step = 0.1, group = G_ST)
+int   bgTransp = input.int(85, "Background transparency (0 solid, 100 invisible)", minval = 0, maxval = 100, group = G_VIS)
+
+if not chart.is_standard
+    runtime.error("Use standard candles. Heikin Ashi, Renko and similar charts give prices that were never traded.")
+
+// ---- Indicators ----
+float trendEma = ta.ema(close, trendLen)
+float fastEma  = ta.ema(close, fastLen)
+float slowEma  = ta.ema(close, slowLen)
+[stLine, stDir] = ta.supertrend(stFactor, stPeriod)
+bool stBull = stDir < 0        // TradingView returns -1 for an uptrend and 1 for a downtrend
+bool stBear = stDir > 0
+bool sloping = math.abs(trendEma - trendEma[flatBars]) >= flatAtr * ta.atr(flatBars)      // the trend EMA is not flat
+
+// ---- Signals ----
+// The EMAs settle only after enough candles, so nothing trades before the longest length has passed.
+bool warm       = bar_index >= math.max(trendLen, fastLen, slowLen, stPeriod)
+bool confirmed  = barstate.isconfirmed and warm
+bool longSetup  = confirmed and sloping and close > trendEma and stBull and fastEma > slowEma
+bool shortSetup = confirmed and sloping and close < trendEma and stBear and fastEma < slowEma
+bool longEntry  = longSetup and longSetup[1]        // this candle and the one before it
+bool shortEntry = shortSetup and shortSetup[1]
+bool longExit   = confirmed and close < trendEma and stBear
+bool shortExit  = confirmed and close > trendEma and stBull
+
+// On daily and higher charts the next candle is always a later day, so the rule only matters on intraday charts.
+int  dayStart    = timestamp(syminfo.timezone, year, month, dayofmonth, 0, 0)
+bool closedToday = timeframe.isintraday and strategy.closedtrades > 0 and strategy.closedtrades.exit_time(strategy.closedtrades - 1) >= dayStart
+
+// ---- Orders ----
+// A short entry signal always includes the long exit conditions (and the reverse), so an opposite signal closes first.
+float pos = strategy.position_size
+if pos == 0 and not closedToday
+    if longEntry
+        strategy.entry("Long", strategy.long, comment = "BUY")
+    else if shortEntry
+        strategy.entry("Short", strategy.short, comment = "SELL")
+else if pos > 0 and longExit
+    strategy.close("Long", comment = "EXIT LONG")
+else if pos < 0 and shortExit
+    strategy.close("Short", comment = "EXIT SHORT")
+
+// ---- Display ----
+plot(fastEma, "Fast EMA", color.aqua, 1)
+plot(slowEma, "Slow EMA", color.orange, 1)
+plot(trendEma, "Trend EMA", color.blue, 2)
+plot(stBull ? stLine : na, "Supertrend bullish", color.green, 2, plot.style_linebr)
+plot(stBear ? stLine : na, "Supertrend bearish", color.red, 2, plot.style_linebr)
+
+// Background and labels follow the real position, so they start on the candle where the order was filled.
+bgcolor(pos > 0 ? color.new(color.green, bgTransp) : pos < 0 ? color.new(color.red, bgTransp) : na, title = "Open position")
+float prevPos = nz(pos[1])
+plotshape(pos > 0 and prevPos <= 0, "Long entry", shape.labelup, location.belowbar, color.green, text = "BUY", textcolor = color.white)
+plotshape(pos < 0 and prevPos >= 0, "Short entry", shape.labeldown, location.abovebar, color.red, text = "SELL", textcolor = color.white)
+plotshape(prevPos > 0 and pos <= 0, "Long exit", shape.labeldown, location.abovebar, color.teal, text = "EXIT LONG", textcolor = color.white)
+plotshape(prevPos < 0 and pos >= 0, "Short exit", shape.labelup, location.belowbar, color.maroon, text = "EXIT SHORT", textcolor = color.white)

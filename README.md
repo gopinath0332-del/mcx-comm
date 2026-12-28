@@ -85,7 +85,7 @@ Switching the flag off during a trade blocks new entries only. The open trade is
 | `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
 | `data/crude_orb/` | Recorded prices, day records and journal entries (not in git) |
-| `tradingview/` | The rules as a TradingView strategy |
+| `tradingview/` | The rules as a TradingView strategy, and `crude_oil_mini_ema_supertrend.pine`, a separate EMA + Supertrend idea for backtests only |
 | `data/crude_live/` | Record of every live order (not in git) |
 
 The earlier gold strategy was removed on 25 December 2026. Its last version is in git commit `50234a7`.
