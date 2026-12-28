@@ -7,14 +7,17 @@
 //  Entry conditions must hold on two candle closes in a row. Exits need one.
 //  Long exit  : close < trend EMA and Supertrend bearish
 //  Short exit : close > trend EMA and Supertrend bullish
+//  Partial exit: once per trade, part of the lots at a limit a set number of ATRs from the entry price. The ATR is
+//  the one on the signal candle, so the target does not move. The other lots wait for the normal exit.
 //
-// Signals are read at the candle close and filled at the next candle's open. There is no stop loss or target.
+// Signals are read at the candle close and filled at the next candle's open; the partial exit can fill inside a candle.
+// There is no stop loss. The partial exit needs 2 or more lots: with 1 lot nothing can be split, so it is skipped.
 // After a position closes, no new entry signal (long or short) is taken for the rest of that day. The day is the one
 // on which the exit was filled, in the exchange's time zone. So a reversal waits at least until the next trading day.
 // Capital, order size, commission and slippage are defaults here; change them in the strategy's Properties tab.
 // Margin is not modelled (margin 0), because a margin call would be an exit that is not in the rules.
 strategy("Crude Oil Mini EMA + Supertrend", overlay = true, pyramiding = 0,
-     initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 1,
+     initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 2,
      commission_type = strategy.commission.percent, commission_value = 0.044, slippage = 1,
      calc_on_every_tick = false, calc_on_order_fills = false, process_orders_on_close = false,
      margin_long = 0, margin_short = 0)
@@ -22,6 +25,7 @@ strategy("Crude Oil Mini EMA + Supertrend", overlay = true, pyramiding = 0,
 // ---- Inputs ----
 string G_EMA = "EMA Settings"
 string G_ST  = "Supertrend Settings"
+string G_TP  = "Partial Take Profit"
 string G_VIS = "Visual Settings"
 int   trendLen = input.int(200, "Trend EMA length", minval = 1, group = G_EMA)
 int   fastLen  = input.int(20, "Fast EMA length", minval = 1, group = G_EMA)
@@ -29,7 +33,9 @@ int   slowLen  = input.int(50, "Slow EMA length", minval = 1, group = G_EMA)
 int   flatBars = input.int(20, "Flat check: candles to look back", minval = 1, group = G_EMA)
 float flatAtr  = input.float(0.5, "Flat check: minimum move, times ATR (0 = off)", minval = 0, step = 0.1, group = G_EMA)
 int   stPeriod = input.int(10, "ATR period", minval = 1, group = G_ST)
-float stFactor = input.float(3.0, "Factor", minval = 0.1, step = 0.1, group = G_ST)
+float stFactor = input.float(13.0, "Factor", minval = 0.1, step = 0.1, group = G_ST)
+float tpAtr    = input.float(5.5, "Target, times ATR (0 = off)", minval = 0, step = 0.25, group = G_TP)
+int   tpPct    = input.int(50, "Part of the lots to close, % (rounded down)", minval = 1, maxval = 99, group = G_TP)
 int   bgTransp = input.int(85, "Background transparency (0 solid, 100 invisible)", minval = 0, maxval = 100, group = G_VIS)
 
 if not chart.is_standard
@@ -43,6 +49,7 @@ float slowEma  = ta.ema(close, slowLen)
 bool stBull = stDir < 0        // TradingView returns -1 for an uptrend and 1 for a downtrend
 bool stBear = stDir > 0
 bool sloping = math.abs(trendEma - trendEma[flatBars]) >= flatAtr * ta.atr(flatBars)      // the trend EMA is not flat
+float tpTicks = math.round(tpAtr * ta.atr(stPeriod) / syminfo.mintick)     // same ATR period as the Supertrend
 
 // ---- Signals ----
 // The EMAs settle only after enough candles, so nothing trades before the longest length has passed.
@@ -61,12 +68,19 @@ bool closedToday = timeframe.isintraday and strategy.closedtrades > 0 and strate
 
 // ---- Orders ----
 // A short entry signal always includes the long exit conditions (and the reverse), so an opposite signal closes first.
-float pos = strategy.position_size
+// The partial exit is sent once, with the entry. It counts from the real fill price and works from the entry candle on.
+float pos    = strategy.position_size
+float tpLots = math.floor(strategy.default_entry_qty(close) * tpPct / 100)
+bool  useTp  = tpAtr > 0 and tpLots >= 1
 if pos == 0 and not closedToday
     if longEntry
         strategy.entry("Long", strategy.long, comment = "BUY")
+        if useTp
+            strategy.exit("Long partial", "Long", qty = tpLots, profit = tpTicks, comment_profit = "PARTIAL")
     else if shortEntry
         strategy.entry("Short", strategy.short, comment = "SELL")
+        if useTp
+            strategy.exit("Short partial", "Short", qty = tpLots, profit = tpTicks, comment_profit = "PARTIAL")
 else if pos > 0 and longExit
     strategy.close("Long", comment = "EXIT LONG")
 else if pos < 0 and shortExit
@@ -86,3 +100,5 @@ plotshape(pos > 0 and prevPos <= 0, "Long entry", shape.labelup, location.belowb
 plotshape(pos < 0 and prevPos >= 0, "Short entry", shape.labeldown, location.abovebar, color.red, text = "SELL", textcolor = color.white)
 plotshape(prevPos > 0 and pos <= 0, "Long exit", shape.labeldown, location.abovebar, color.teal, text = "EXIT LONG", textcolor = color.white)
 plotshape(prevPos < 0 and pos >= 0, "Short exit", shape.labelup, location.belowbar, color.maroon, text = "EXIT SHORT", textcolor = color.white)
+plotshape(pos > 0 and prevPos > pos, "Long partial exit", shape.labeldown, location.abovebar, color.gray, text = "PARTIAL", textcolor = color.white)
+plotshape(pos < 0 and prevPos < pos, "Short partial exit", shape.labelup, location.belowbar, color.gray, text = "PARTIAL", textcolor = color.white)
