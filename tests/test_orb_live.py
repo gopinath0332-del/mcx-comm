@@ -123,7 +123,7 @@ def live_evening(tmp, prices, ex=None, start="16:50:00", hooks=None, entries=Tru
     feed = Feed([(start, FEED_UP), *((w, tick(w, p) if isinstance(p, int) else p) for w, p in prices)], start, ex, hooks)
     say = lambda text, urgent=False: said.append(("! " if urgent else "") + text)
     live = LiveTrader(ex, SYMBOL, DAY, cfg, str(tmp / "live"), say, feed.clock, entries, feed.sleep)
-    day = TradingDay(SESSION, CONTRACT, cfg, str(tmp / "paper"), lambda s: None, feed.now)
+    day = TradingDay(SESSION, CONTRACT, cfg, str(tmp / "paper"), lambda *s: None, feed.now)
     run_evening(day, ex, feed, feed.clock, live)
     done = live.finish(at("23:40:00"), at("23:55:00")) if finish else None
     return ex, said, done

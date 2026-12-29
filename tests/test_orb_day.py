@@ -71,7 +71,7 @@ class FakeFeed:
 def evening(folder, events, kite=None, start="16:50:00", heartbeat=True, contract=CONTRACT, cfg=CFG):
     said = []
     feed = FakeFeed([(start, FEED_UP), *((w, tick(w, *p) if p[0] else p[1]) for w, *p in events)], start, heartbeat)
-    day = TradingDay(MCXCalendar().session(DAY), contract, cfg, str(folder), said.append, feed.now)
+    day = TradingDay(MCXCalendar().session(DAY), contract, cfg, str(folder), lambda text, title="": said.append(f"{title}\n{text}".strip()), feed.now)
     run_evening(day, kite or FakeKite(), feed, feed.clock)
     return day, said
 
@@ -84,7 +84,7 @@ def test_winner_fills_at_the_quotes_and_ends_the_day(tmp_path):
     t, = day.engine.trades
     assert (t.entry_fill, t.stop, t.target) == (5002, 4970, 5066)
     assert (t.exit_reason, t.exit_fill, t.flags) == ("TAKE_PROFIT", 5069, [])
-    assert day.record["status"] == DONE and any("LONG at 5,002" in s for s in said)
+    assert day.record["status"] == DONE and any("LONG (bought) at 5,002" in s and "Exit at the target 5,066." in s for s in said)
 
 
 def test_stop_reverses_then_square_off_runs_on_the_clock(tmp_path):
@@ -101,10 +101,21 @@ def test_break_even_exit_moves_the_stop_holds_and_ends_the_day(tmp_path):
     day, said = evening(tmp_path / "back", [*WIN[:2], ("18:30:00", 5035), ("19:00:00", 5200), ("19:30:00", 5010), ("20:00:00", 4900)], cfg=HOLD)
     t, = day.engine.trades
     assert (t.exit_reason, t.exit_time, t.exit_fill) == ("TRAILING_STOP", at("19:30:00"), 5009)
-    assert any("stop 4,970, moves to break-even 5,011 once price passes 5,034." in s for s in said)
+    assert any("Stop-loss: 4,970, risk 32 points (₹320)" in s and "Once price goes above 5,034, the stop moves to 5,011 " in s for s in said)
     short, said = evening(tmp_path / "short", [WIN[0], ("18:05:00", 4969), ("18:30:00", 4935), ("19:00:00", 4960)], cfg=HOLD)
     assert (short.engine.trades[0].entry_fill, short.engine.trades[0].exit_reason) == (4968, "TRAILING_STOP")
-    assert any("moves to break-even 4,959 once price passes 4,936." in s for s in said)
+    assert any("Once price goes below 4,936, the stop moves to 4,959 " in s for s in said)
+
+
+def test_exit_messages_show_the_reason_and_the_result_after_charges(tmp_path):
+    _, said = evening(tmp_path, [("17:30:00", 4985), ("18:05:00", 5001), ("19:00:00", 4969), ("19:30:00", 4950)], cfg=HOLD)
+    loss, entry, win = said[-3:]
+    assert loss.startswith("🔴 Trade 1 exit: LONG closed, -₹") and "Reason: stop-loss" in loss and "Before charges: -₹340" in loss
+    assert entry.startswith("📉 Trade 2 entry: SHORT (sold) at 4,968") and "after trade 1 was stopped out" in entry
+    assert win.startswith("🟢 Trade 2 exit: SHORT closed, +₹") and "Reason: square-off" in win and "bought back at 4,951, 23:40" in win
+    # +4 points is ₹40 before charges, but a loss after them
+    _, said = evening(tmp_path / "small", [*WIN[:2], ("19:00:00", 5007)], cfg=HOLD)
+    assert "Before charges: +₹40" in said[-1] and said[-1].startswith("🔴") and "loss" in said[-1].splitlines()[0]
 
 
 def test_break_even_stop_survives_a_restart(tmp_path):
@@ -130,7 +141,7 @@ def test_restart_mid_trade_gives_the_same_trade_and_no_repeated_alerts(tmp_path)
     day, said = evening(tmp_path, [("18:25:10", 5010), *WIN[2:]], start="18:25:00")   # Kite sends a price on connect
     t, = day.engine.trades
     assert (t.entry_fill, t.exit_fill, t.flags) == (5002, 5069, ["DATA_GAP"])
-    assert said[0].startswith("Restarted. Still LONG") and not any(s.startswith("LONG at") for s in said)
+    assert said[0].startswith("Restarted. Still LONG") and not any("Trade 1 entry" in s for s in said)
     ticks, _ = load_ticks(str(tmp_path), DAY)
     assert [b.c for b in ticks] == [4985, 5001, 5010, 5040, 5070, 4900]
 

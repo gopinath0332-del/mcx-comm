@@ -30,7 +30,7 @@ from src.charges import load_rates
 from src.formatting import inr, rs
 from src.logger import get_trade_logger
 from src.mcx_calendar import IST, MCXCalendar, Session
-from src.orb_journal import journal_entry
+from src.orb_journal import exit_message, journal_entry
 from src.orb_session import day_times, opening_range, order_params, run_day, trade_rows, traded_candles
 from src.orb_strategy import LONG, Bar, OrbDay, Trade
 
@@ -100,7 +100,7 @@ class TradingDay:
     """Feeds live ticks to the rules, stores them and announces entries and exits."""
 
     def __init__(self, session: Session, contract: dict, cfg: CrudeOrbSettings, folder: str,
-                 notify: Callable[[str], None], now: datetime) -> None:
+                 notify: Callable[..., None], now: datetime) -> None:
         self.session, self.cfg, self.folder, self.notify = session, cfg, folder, notify
         self.day, self.times = session.trading_date, day_times(session, cfg)
         self.ticks, self.closing = load_ticks(folder, self.day)
@@ -130,7 +130,7 @@ class TradingDay:
             self._start_engine()
             self._feed(silent=True)
             pos = self.engine.pos
-            self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop {inr(pos.stop)}, {_plan(pos, self.cfg)}."
+            self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop-loss {inr(pos.stop)}. {_plan(pos, self.cfg)}"
                                          if pos else f"No open trade, {len(self.engine.trades)} so far today."))
 
     def on_tick(self, tick: dict, now: datetime) -> None:
@@ -207,10 +207,13 @@ class TradingDay:
     def save_journal(self, estimated: bool = False) -> list[dict]:
         """After `close`: write the evening's journal entries and return the trades as table rows.
         `estimated`: live mode, where the real fills are Zerodha's."""
-        base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind}
-        rows = trade_rows(self.engine.trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
+        rows = self._rows(self.engine.trades)
         save_record(self.folder, self.day, [journal_entry(r, self.cfg, estimated) for r in rows], "journal")
         return rows
+
+    def _rows(self, trades: list[Trade]) -> list[dict]:
+        base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind}
+        return trade_rows(trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
 
     def _write(self, bar: Bar, event: str) -> None:
         self._file.write(f"{bar.t.isoformat()},{bar.c:g},{bar.bid:g},{bar.ask:g},{event}\n")
@@ -230,15 +233,27 @@ class TradingDay:
 
     def _announce(self, silent: bool = False) -> None:
         for n, t in enumerate(self.engine.trades, 1):
-            for kind, text in (("entry", f"{_side(t)}{' (reversal)' if t.reversal else ''} at {inr(t.entry_fill)}, stop {inr(t.stop)}, {_plan(t, self.cfg)}."),
-                               ("exit", f"Exit {_side(t)} at {inr(t.exit_fill)}: {t.exit_reason.replace('_', ' ').lower()}, "
-                                        f"{inr(t.points, sign=True)} points, {rs(t.points * self.cfg.lots * self.cfg.barrels_per_lot, sign=True)} before charges.")):
+            for kind in ("entry", "exit"):
                 if (n, kind) in self._told or (kind == "exit" and not t.exit_time):
                     continue
                 self._told.add((n, kind))
                 if not silent:
-                    get_trade_logger().info("%s %s", self.record["contract"], text)
-                    self.notify(text)
+                    title, text = self._entry_message(n, t) if kind == "entry" else exit_message(n, self._rows([t])[0], self.cfg)
+                    get_trade_logger().info("%s %s | %s", self.record["contract"], title, text.replace("\n", " | "))
+                    self.notify(text, title)
+
+    def _entry_message(self, n: int, t: Trade) -> tuple[str, str]:
+        """(title, text) for a new trade."""
+        long, units, risk = t.side == LONG, self.cfg.lots * self.cfg.barrels_per_lot, abs(t.entry_fill - t.stop)
+        why = (f"Price broke {'above the range high' if long else 'below the range low'} {inr(self.record['high' if long else 'low'])}"
+               + (", the opposite side, after trade 1 was stopped out" if t.reversal else ""))
+        return (f"{'📈' if long else '📉'} Trade {n} entry: {_side(t)} ({'bought' if long else 'sold'}) at {inr(t.entry_fill)}",
+                f"Contract: {self.record['contract']}, {self.cfg.lots} lot ({units} barrels)\n"
+                f"Time: {t.entry_time:%H:%M}\n"
+                f"Why: {why}\n"
+                f"Stop-loss: {inr(t.stop)}, risk {inr(risk)} points ({rs(risk * units)})\n"
+                f"Profit plan: {_plan(t, self.cfg)}\n"
+                f"Latest exit: {self.times.square_off:%H:%M} square-off")
 
 
 def _side(t: Trade) -> str:
@@ -247,9 +262,10 @@ def _side(t: Trade) -> str:
 
 def _plan(t: Trade, cfg: CrudeOrbSettings) -> str:
     if cfg.profit_exit == "target":
-        return f"target {inr(t.target)}"
+        return f"Exit at the target {inr(t.target)}."
     start = t.entry_fill + t.side * cfg.trail_start_r * abs(t.entry_fill - t.stop)
-    return f"moves to break-even {inr(t.entry_fill + t.side * cfg.breakeven_points)} once price passes {inr(start)}"
+    return (f"No fixed target. Once price goes {'above' if t.side == LONG else 'below'} {inr(start)}, the stop moves to "
+            f"{inr(t.entry_fill + t.side * cfg.breakeven_points)} (break-even after costs).")
 
 
 def _engine(record: dict, times, cfg: CrudeOrbSettings) -> OrbDay:

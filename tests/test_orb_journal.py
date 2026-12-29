@@ -73,7 +73,7 @@ def run_script(tmp_path, monkeypatch, prices):
     monkeypatch.setattr(script, "crude_futures", lambda *a: [{"tradingsymbol": "CRUDEOILM27JANFUT", "instrument_token": 1, "expiry": DAY.replace(year=2027, month=1, day=19)}])
     monkeypatch.setattr(script, "open_feed", lambda *a: (Ticker(), Feed()))
     monkeypatch.setattr(script.time, "sleep", lambda s: None)
-    script.run(HOLD, str(tmp_path / "p"), Secrets(), said.append, report=lambda *a: reports.append(a))
+    script.run(HOLD, str(tmp_path / "p"), Secrets(), lambda *text: said.append(text[0]), report=lambda *a: reports.append(a))
     return said, reports
 
 

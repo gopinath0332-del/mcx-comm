@@ -215,8 +215,13 @@ def main() -> None:
     on = secrets.crude_live_order_placement or unsettled(live_folder, clock().date())
     notifier = DiscordNotifier(secrets.discord_webhook_url, name="Crude ORB", live=on)
 
-    def notify(text: str) -> None:
+    def notify(text: str, title: str = "") -> None:
         # In live mode these are the strategy's own prices, not Zerodha's fills; `say` reports the real orders.
+        if title:
+            title = f"{title} (strategy estimate)" if on else title
+            logger.info("%s\n%s", title, text)
+            notifier.report(title, [("Details", text)])
+            return
         text = f"Strategy (estimated prices): {text}" if on else text
         logger.info(text)
         notifier.info(text)

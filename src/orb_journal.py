@@ -41,6 +41,22 @@ def journal_entry(row: dict, cfg: CrudeOrbSettings, estimated: bool = False) -> 
     }
 
 
+def exit_message(n: int, row: dict, cfg: CrudeOrbSettings) -> tuple[str, str]:
+    """(title, text) for a closed trade. `row` comes from trade_rows; the result is after charges, as in the evening report."""
+    net, minutes = row["net_pnl"], int((row["exit_time"] - row["entry_time"]).total_seconds() // 60)
+    long = row["direction"] == "LONG"
+    return (f"{'🟢' if net > 0 else '🔴'} Trade {n} exit: {row['direction']} closed, {rs(net, sign=True)} {'profit' if net > 0 else 'loss'}",
+            f"Contract: {row['contract']}, {cfg.lots} lot ({cfg.lots * cfg.barrels_per_lot} barrels)\n"
+            f"Entry: {'bought' if long else 'sold'} at {inr(row['entry_price'])}, {row['entry_time']:%H:%M}\n"
+            f"Exit: {'sold' if long else 'bought back'} at {inr(row['exit_price'])}, {row['exit_time']:%H:%M}\n"
+            f"Reason: {_reason(row, cfg)}\n"
+            f"Held: {minutes // 60} h {minutes % 60} min\n"
+            f"Points: {inr(row['points'], sign=True)}\n"
+            f"Before charges: {rs(row['gross_pnl'] - row['slippage'], sign=True)}\n"
+            f"Charges: {rs(row['charges'])}\n"
+            f"Net: {rs(net, sign=True)}")
+
+
 def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str, estimated: bool = False) -> list[tuple[str, str]]:
     """(heading, text) pairs: the evening, then details and journal entry of each trade, then the overall `summary`."""
     first, units = rows[0], cfg.lots * cfg.barrels_per_lot
