@@ -11,6 +11,7 @@ is a copy for the trade journal: nothing here reads it.
   ticks/<date>.csv    time,price,bid,ask,event     event: "", GAP (feed was down), CLOSE
   days/<date>.json    contract, opening range, status
   journal/<date>.json the evening's trades as MyTradeJournal entries, written after square-off
+  options/<date>.json option quotes of the paper test beside it (src/orb_options.py), cannot be recomputed
   candles/<date>.csv  Kite's 1-minute candles, to run the backtest on the same day
 """
 
@@ -30,8 +31,8 @@ from src.charges import load_rates
 from src.formatting import inr, rs
 from src.logger import get_trade_logger
 from src.mcx_calendar import IST, MCXCalendar, Session
-from src.orb_journal import exit_message, journal_entry
-from src.orb_session import day_times, opening_range, order_params, run_day, trade_rows, traded_candles
+from src.orb_journal import exit_message, journal_entry, lots_text
+from src.orb_session import day_times, hourly_atr, opening_range, order_params, risk_lots, run_day, trade_rows, traded_candles
 from src.orb_strategy import LONG, Bar, OrbDay, Trade
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ RUNNING, DONE = "running", "done"           # any other status is the reason the
 FEED_UP, FEED_DEAD = "FEED_UP", "FEED_DEAD"
 RANGE_DELAY = timedelta(seconds=15)         # Kite needs a moment to finish the 17:59 candle
 RETRY = timedelta(seconds=15)
+ATR_HISTORY = timedelta(days=20)
 STALE = timedelta(minutes=2)
 NO_MARKET = timedelta(minutes=10)
 
@@ -50,11 +52,11 @@ class FeedLost(RuntimeError):
 # -- files --------------------------------------------------------------------------
 
 def _path(folder: str, kind: str, day: date) -> str:
-    return os.path.join(folder, kind, f"{day}.{'json' if kind in ('days', 'journal') else 'csv'}")
+    return os.path.join(folder, kind, f"{day}.{'json' if kind in ('days', 'journal', 'options') else 'csv'}")
 
 
-def load_record(folder: str, day: date) -> dict | None:
-    path = _path(folder, "days", day)
+def load_record(folder: str, day: date, kind: str = "days") -> dict | None:
+    path = _path(folder, kind, day)
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:
@@ -100,7 +102,9 @@ class TradingDay:
     """Feeds live ticks to the rules, stores them and announces entries and exits."""
 
     def __init__(self, session: Session, contract: dict, cfg: CrudeOrbSettings, folder: str,
-                 notify: Callable[..., None], now: datetime) -> None:
+                 notify: Callable[..., None], now: datetime, capital: float | None = None) -> None:
+        """`capital`: size the paper trades by ATR from this amount. None: cfg.lots, as in live mode."""
+        self.capital = capital
         self.session, self.cfg, self.folder, self.notify = session, cfg, folder, notify
         self.day, self.times = session.trading_date, day_times(session, cfg)
         self.ticks, self.closing = load_ticks(folder, self.day)
@@ -109,6 +113,9 @@ class TradingDay:
         if not self.record:
             self.record = {"contract": contract["tradingsymbol"], "token": contract["instrument_token"],
                            "expiry": str(contract["expiry"]), "watching_since": now.isoformat(), "status": RUNNING}
+            save_record(folder, self.day, self.record)
+        elif capital is None and "lots" in self.record:       # switched to live after 18:00
+            self.record["lots"] = cfg.lots
             save_record(folder, self.day, self.record)
         self.engine: OrbDay | None = None
         self.quote: Bar | None = None
@@ -131,7 +138,7 @@ class TradingDay:
             self._feed(silent=True)
             pos = self.engine.pos
             self.notify("Restarted. " + (f"Still {_side(pos)} from {inr(pos.entry_fill)}, stop-loss {inr(pos.stop)}. {_plan(pos, self.cfg)}"
-                                         if pos else f"No open trade, {len(self.engine.trades)} so far today."))
+                                         if pos and self._lots else f"No open trade, {len(self.engine.trades)} so far today."))
 
     def on_tick(self, tick: dict, now: datetime) -> None:
         price, traded = float(tick["last_price"]), tick.get("last_trade_time")
@@ -177,12 +184,32 @@ class TradingDay:
         if (before["high"] > high).any() or (before["low"] < low).any():
             self.give_up("missed: the breakout happened before the runner started")
             return False
-        self.record.update(high=high, low=low)
+        size = self._size(kite, high)
+        self.record.update(high=high, low=low, **size)
         save_record(self.folder, self.day, self.record)
         self._start_engine()
-        self.notify(f"{self.record['contract']}: range high {inr(high)}, low {inr(low)} ({inr(high - low)} points). Watching for a breakout until {t.cutoff:%H:%M}.")
+        self.notify(f"{self.record['contract']}: range high {inr(high)}, low {inr(low)} ({inr(high - low)} points). Watching for a breakout until {t.cutoff:%H:%M}.{self._size_text()}")
         self._feed()
         return True
+
+    def _size(self, kite, price: float) -> dict:
+        """The evening's lots, stored with the range so that a restart or a later change of settings keeps them."""
+        if self.capital is None:
+            return {"lots": self.cfg.lots}
+        records = kite.historical_data(self.record["token"], (self.times.end - ATR_HISTORY).replace(tzinfo=None), self.times.end.replace(tzinfo=None), "60minute")
+        atr = hourly_atr(traded_candles(records), self.times.end, self.cfg.atr_period)
+        if not atr:
+            return {"lots": self.cfg.lots}
+        margin = price * self.cfg.barrels_per_lot * self.cfg.futures_margin_pct / 100
+        return {"lots": risk_lots(self.capital, atr, margin, 100, self.cfg), "atr": round(atr, 2), "capital": round(self.capital, 2)}
+
+    def _size_text(self) -> str:
+        if self.capital is None:
+            return ""
+        if "atr" not in self.record:
+            return f" No ATR available, so paper trades use {lots_text(self.record['lots'], self.cfg)}."
+        size = f"ATR {inr(self.record['atr'])} points, {self.cfg.risk_pct:g}% risk of {rs(self.record['capital'])}"
+        return f" {size}: {lots_text(self.record['lots'], self.cfg)}." if self.record["lots"] else f" {size}: 0 lots, so no futures paper trade tonight."
 
     def give_up(self, reason: str) -> None:
         self.record["status"] = reason
@@ -211,9 +238,13 @@ class TradingDay:
         save_record(self.folder, self.day, [journal_entry(r, self.cfg, estimated) for r in rows], "journal")
         return rows
 
+    @property
+    def _lots(self) -> int:
+        return self.record.get("lots", self.cfg.lots)      # evenings before 30 December 2026 have none stored
+
     def _rows(self, trades: list[Trade]) -> list[dict]:
-        base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind}
-        return trade_rows(trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
+        base = {"date": self.day, "contract": self.record["contract"], "front_month": True, "session": self.session.kind, "lots": self._lots}
+        return [] if not self._lots else trade_rows(trades, base, (self.record["high"], self.record["low"]), self.session, self.cfg, load_rates())
 
     def _write(self, bar: Bar, event: str) -> None:
         self._file.write(f"{bar.t.isoformat()},{bar.c:g},{bar.bid:g},{bar.ask:g},{event}\n")
@@ -237,18 +268,18 @@ class TradingDay:
                 if (n, kind) in self._told or (kind == "exit" and not t.exit_time):
                     continue
                 self._told.add((n, kind))
-                if not silent:
+                if not silent and self._lots:
                     title, text = self._entry_message(n, t) if kind == "entry" else exit_message(n, self._rows([t])[0], self.cfg)
                     get_trade_logger().info("%s %s | %s", self.record["contract"], title, text.replace("\n", " | "))
                     self.notify(text, title)
 
     def _entry_message(self, n: int, t: Trade) -> tuple[str, str]:
         """(title, text) for a new trade."""
-        long, units, risk = t.side == LONG, self.cfg.lots * self.cfg.barrels_per_lot, abs(t.entry_fill - t.stop)
+        long, units, risk = t.side == LONG, self._lots * self.cfg.barrels_per_lot, abs(t.entry_fill - t.stop)
         why = (f"Price broke {'above the range high' if long else 'below the range low'} {inr(self.record['high' if long else 'low'])}"
                + (", the opposite side, after trade 1 was stopped out" if t.reversal else ""))
         return (f"{'📈' if long else '📉'} Trade {n} entry: {_side(t)} ({'bought' if long else 'sold'}) at {inr(t.entry_fill)}",
-                f"Contract: {self.record['contract']}, {self.cfg.lots} lot ({units} barrels)\n"
+                f"Contract: {self.record['contract']}, {lots_text(self._lots, self.cfg)}\n"
                 f"Time: {t.entry_time:%H:%M}\n"
                 f"Why: {why}\n"
                 f"Stop-loss: {inr(t.stop)}, risk {inr(risk)} points ({rs(risk * units)})\n"
@@ -272,7 +303,7 @@ def _engine(record: dict, times, cfg: CrudeOrbSettings) -> OrbDay:
     return OrbDay(record["high"], record["low"], times.cutoff, times.square_off, order_params(cfg, cfg.slippage_ticks, bar_length=timedelta(0)))
 
 
-def run_evening(day: TradingDay, kite, feed, clock: Callable[[], datetime], live=None) -> bool:
+def run_evening(day: TradingDay, kite, feed, clock: Callable[[], datetime], live=None, options=None) -> bool:
     """Watch prices until square-off. False if the day was given up. Raises FeedLost if prices stop."""
     heard = clock()
     next_try = day.times.end + RANGE_DELAY
@@ -301,7 +332,11 @@ def run_evening(day: TradingDay, kite, feed, clock: Callable[[], datetime], live
             return False
         if live and day.engine:
             live.sync(day.engine)
+        if options and day.engine:
+            options.sync(day.engine)
     day.close(clock())
+    if options and day.engine:
+        options.finish(day.engine)
     return True
 
 
@@ -322,8 +357,8 @@ def save_candles(kite, folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar
             os.replace(path + ".tmp", path)
 
 
-def recorded_days(folder: str) -> list[date]:
-    path = os.path.join(folder, "days")
+def recorded_days(folder: str, kind: str = "days") -> list[date]:
+    path = os.path.join(folder, kind)
     return sorted(date.fromisoformat(f[:-5]) for f in os.listdir(path) if f.endswith(".json")) if os.path.isdir(path) else []
 
 
@@ -347,15 +382,17 @@ def results(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now: date
                 if times.end <= bar.t < times.square_off:
                     engine.step(bar)
             found, rng = engine.finish(closing), (record["high"], record["low"])
+            base["lots"] = record.get("lots", cfg.lots)
             unfinished = record["status"] == RUNNING and not found
-            status = "traded" if found else "interrupted before square-off" if unfinished else "no breakout"
+            status = "0 lots: ATR too high" if found and not base["lots"] else "traded" if found else "interrupted before square-off" if unfinished else "no breakout"
             days.append({**base, "status": status, "range": rng[0] - rng[1], "entries": len(found),
                          "gaps": sum(b.gap for b in ticks if times.end <= b.t < times.square_off)})
-            trades += trade_rows(found, base, rng, session, cfg, rates)
+            if base["lots"]:
+                trades += trade_rows(found, base, rng, session, cfg, rates)
         path = _path(folder, "candles", day)
         if os.path.exists(path):
             found, rng = run_day(session, traded_candles(pd.read_csv(path).to_dict("records")), cfg, cfg.slippage_ticks)
             days[-1]["tested"] = not isinstance(rng, str)
-            if found:
+            if found and base.get("lots", cfg.lots):
                 tested += trade_rows(found, base, rng, session, cfg, rates)
     return pd.DataFrame(trades), pd.DataFrame(days), pd.DataFrame(tested)

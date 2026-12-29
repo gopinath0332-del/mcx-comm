@@ -87,7 +87,8 @@ def minutes(until, price_at):
 
 def test_runner_saves_and_sends_the_detailed_message(tmp_path, monkeypatch):
     said, reports = run_script(tmp_path, monkeypatch, minutes(23 * 60 + 40, lambda m: 4985 if m < 1085 else 5001 if m < 1100 else 5040 if m < 1200 else 5010))
-    (title, fields), = reports
+    (title, fields), (options, text) = reports          # this fake Kite has no options
+    assert options.startswith("🧪") and "not counted" in text[0][1]
     assert title == "📒 Trades, 28 Dec 2026" and "Trades: 1, won 1, lost 0 (win rate 100%)" in fields[-1][1]
     assert (tmp_path / "p" / "journal" / f"{DAY}.json").exists() and not any("**Since" in s for s in said)
 

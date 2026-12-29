@@ -585,3 +585,58 @@ Planned for about three months from 28 December 2026. It uses the same rules cod
 **Evening-only MCX days:** the morning login of `nifty-strike-engine` skips NSE holidays, so there is no valid Kite token on 10 and 22 March, 14, 15 and 19 April, 17 May and 16 June 2027. On those mornings run `scripts/auto_login.py --force` there.
 
 **What it can show:** about 60 evenings and roughly 80 trades. That is enough to measure fills and reliability, and only a rough guide to profit. The Fyers backtest is still needed. Paper trading leaves out order delay, partial fills, rejections and margin limits.
+
+## 18. Options test: buying a call or put on the same signals
+
+Run on 29 December 2026 with real 1-minute prices of the January 2027 Crude Oil Mini options from Kite. Signals and exits are the futures rules (break-even exit). A long signal buys a call, a short one a put. Entry is the first option price after the signal minute, exit the first one after the exit minute. 1 lot, option charges, 0.5 points lost per fill. Fixed before the run: these rules and the deltas 0.30 to 0.70.
+
+**This sample is too small to judge options or to rank deltas.** Of 49 signals, 12 are from 15 December on, when options traded enough. Before that nearly all are unfilled.
+
+Same 9 trades, 16 to 28 December 2026 (0.70 left out: it could be filled on only 6 of them):
+
+| Bought | Win rate | Average | Net | Net without best 2 | Worst fall | t score | Average premium |
+|---|---|---|---|---|---|---|---|
+| At the money | 44% | +₹78 | +₹698 | -₹423 | ₹891 | 0.62 | ₹3,062 |
+| Delta 0.30 | 44% | +₹10 | +₹94 | -₹569 | ₹659 | 0.14 | ₹1,480 |
+| Delta 0.40 | 44% | +₹46 | +₹416 | -₹494 | ₹775 | 0.45 | ₹2,165 |
+| Delta 0.50 | 44% | +₹81 | +₹729 | -₹381 | ₹853 | 0.66 | ₹2,987 |
+| Delta 0.60 | 44% | +₹102 | +₹915 | -₹350 | ₹991 | 0.72 | ₹3,988 |
+| Future | 67% | +₹299 | +₹2,689 | +₹509 | ₹1,011 | 1.40 | |
+
+Added after seeing these results, as an estimate only: with prices from the Black-76 formula, 28 signals had enough option trades to estimate volatility. All five deltas lost about the same (-₹1,415 to -₹1,696, depending on the volatility assumption); the future lost ₹1,145 on them.
+
+On 29 December at 18:59 the buy-sell gap was 0.30 to 0.45 points at deltas 0.3 to 0.5, 0.70 at 0.6 and 1.20 at 0.7, one snapshot in a busy market.
+
+### Options paper test
+
+Runs beside the futures paper test (section 17), in paper mode only: Kite's limit on quote requests is shared, and real orders need them first. `src/orb_options.py` reads quotes and has no order code.
+
+| Rule | Choice |
+|---|---|
+| Option | Strike nearest to the price of the option's own future. Nearest option expiry with more than `rollover_days` left, so from 12 January 2027 the February option, while the signal still comes from the January future until 15 January |
+| Size | By ATR, see below. Compared with the future per lot; more lots pay less brokerage per lot |
+| Entry | Average ask for all lots from the order book at the signal. If the 5 visible levels do not hold them within 60 seconds the trade is missed, never bought late |
+| Exit | Average bid for all lots when the futures trade ends. Without enough buyers it is shown as "no exit price" and not counted |
+| Stored | Best bid and ask, fill and future price at both moments. They cannot be recomputed, so `data/crude_orb/options/` is their only record |
+
+Trades that are not counted make the total look better or worse than it was, so read their number next to the profit.
+
+### Paper lots from the ATR
+
+Chosen on 29 December 2026 for paper futures and paper options. **Live orders stay at `lots` (1).**
+
+Lots = `risk_pct` (1%) of the capital / (ATR x 10 barrels), rounded down. The ATR covers 14 candles of 1 hour finished by 18:00 and is halved for options. Futures lots must also fit a margin of 36% of the contract value, and option premium 20% of the capital. Futures and options each start with ₹1,00,000 and add their own results of earlier evenings. Lots, ATR and capital are stored in the day record. Without an ATR the run uses `lots`.
+
+Backtest on the trades of this section and section 16, from ₹1,00,000, after costs. The rules were fixed before the run:
+
+| Trades | Lots | Net | Without best 2 | Worst trade | Worst fall | t score |
+|---|---|---|---|---|---|---|
+| Futures, 49 | fixed 1 | +₹2,709 | -₹2,658 | -₹1,391 | ₹5,574 | 0.46 |
+| Futures, 47 (2 skipped) | ATR 1%, 1 to 2 | +₹7,323 | +₹1,468 | -₹750 | ₹5,517 | 1.14 |
+| Futures, 49 | ATR 2%, 1 to 4 | +₹15,520 | +₹2,906 | -₹2,859 | ₹15,211 | 0.99 |
+| Futures, 44 (5 skipped) | stop distance 1%, 1 to 3 | +₹10,500 | +₹3,348 | -₹1,134 | ₹7,120 | 1.27 |
+| ATM options, 10 | fixed 5 | +₹4,348 | -₹1,634 | -₹2,436 | ₹3,891 | 0.75 |
+| ATM options, 10 | ATR 1%, 3 to 4 | +₹3,952 | -₹814 | -₹1,480 | ₹2,391 | 0.94 |
+| ATM options, 10 | ATR 2%, 6 to 7 | +₹5,394 | -₹1,802 | -₹2,914 | ₹4,913 | 0.76 |
+
+Too few trades to prove a difference. The two skipped futures trades both lost (₹1,462 together at 1 lot). The 1% is not a loss limit: the real stop is the other side of the opening range, and one trade risked 3.2% to its stop.

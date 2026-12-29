@@ -130,6 +130,10 @@ class CrudeOrbSettings(BaseModel):
     range_end: str
     max_entries_per_day: int = Field(ge=1, le=2)   # the rules define one entry and one reversal
     lots: int
+    risk_pct: float = Field(gt=0, le=5)
+    atr_period: int = Field(ge=2)
+    futures_margin_pct: float = Field(gt=0)
+    option_max_premium_pct: float = Field(gt=0, le=100)
     barrels_per_lot: int
     tick_size: float
     risk_reward: float

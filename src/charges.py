@@ -37,3 +37,11 @@ def round_trip_charges(rates: list[dict], day: date, buy: float, sell: float, un
     }
     out["gst"] = r["gst"] * (out["brokerage"] + out["transaction"] + out["sebi"])
     return out
+
+
+def option_charges(buy: float, sell: float, units: int) -> float:
+    """Rupees for buying and selling an MCX option once, Rs 20 brokerage per order.
+    zerodha.com/charges, December 2026. Transaction 0.05% is the higher of two published figures."""
+    b, s = buy * units, sell * units
+    fees = 40 + 0.0005 * (b + s) + 0.000001 * (b + s)
+    return fees * 1.18 + 0.0005 * s + 0.00003 * b

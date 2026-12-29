@@ -16,6 +16,10 @@ from src.orb_strategy import EOD, STOP, TARGET, TRAIL
 STRATEGY = "Crude Oil Mini ORB"
 
 
+def lots_text(lots: int, cfg: CrudeOrbSettings) -> str:
+    return f"{lots} lot{'' if lots == 1 else 's'} ({lots * cfg.barrels_per_lot} barrels)"
+
+
 def _reason(row: dict, cfg: CrudeOrbSettings) -> str:
     trail = "break-even stop" if cfg.profit_exit == "breakeven" else "trailing stop"
     return {STOP: "stop-loss", TARGET: "target", TRAIL: trail, EOD: "square-off"}[row["exit_reason"]]
@@ -23,7 +27,7 @@ def _reason(row: dict, cfg: CrudeOrbSettings) -> str:
 
 def journal_entry(row: dict, cfg: CrudeOrbSettings, estimated: bool = False) -> dict:
     """`row` comes from trade_rows. P&L is after charges, as the journal calculates it."""
-    capital = row["entry_price"] * cfg.lots * cfg.barrels_per_lot
+    capital = row["entry_price"] * row["lots"] * cfg.barrels_per_lot
     notes = (f"{'Live mode, estimated fills: check Kite' if estimated else 'Paper trade'}{', reversal' if row['reversal'] else ''}. Entry {row['entry_time']:%H:%M:%S}, exit {row['exit_time']:%H:%M:%S} by {_reason(row, cfg)}. "
              f"Range {inr(row['orb_low'])} to {inr(row['orb_high'])}, stop {inr(row['stop'])}."
              + (f" Flags: {row['flags']}." if row["flags"] else ""))
@@ -32,7 +36,7 @@ def journal_entry(row: dict, cfg: CrudeOrbSettings, estimated: bool = False) -> 
         "symbol": cfg.instrument, "contract": row["contract"], "type": "BUY" if row["direction"] == "LONG" else "SELL",
         "entryPrice": row["entry_price"], "exitPrice": row["exit_price"],
         "entryDate": f"{row['entry_time']:%Y-%m-%d}", "exitDate": f"{row['exit_time']:%Y-%m-%d}",
-        "lots": cfg.lots, "lotMultiplier": cfg.barrels_per_lot, "daysHeld": 0, "capitalUsed": capital,
+        "lots": row["lots"], "lotMultiplier": cfg.barrels_per_lot, "daysHeld": 0, "capitalUsed": capital,
         "fundingCharge": None, "tradingCharge": round(row["charges"], 2), "strategy": STRATEGY, "notes": notes, "remarks": "",
         "confidence": 3, "executionQuality": 3, "lessonsLearned": "", "partialExits": [],
         "failureModes": [], "failureNotes": "", "failureConfidence": 3,
@@ -46,7 +50,7 @@ def exit_message(n: int, row: dict, cfg: CrudeOrbSettings) -> tuple[str, str]:
     net, minutes = row["net_pnl"], int((row["exit_time"] - row["entry_time"]).total_seconds() // 60)
     long = row["direction"] == "LONG"
     return (f"{'🟢' if net > 0 else '🔴'} Trade {n} exit: {row['direction']} closed, {rs(net, sign=True)} {'profit' if net > 0 else 'loss'}",
-            f"Contract: {row['contract']}, {cfg.lots} lot ({cfg.lots * cfg.barrels_per_lot} barrels)\n"
+            f"Contract: {row['contract']}, {lots_text(row['lots'], cfg)}\n"
             f"Entry: {'bought' if long else 'sold'} at {inr(row['entry_price'])}, {row['entry_time']:%H:%M}\n"
             f"Exit: {'sold' if long else 'bought back'} at {inr(row['exit_price'])}, {row['exit_time']:%H:%M}\n"
             f"Reason: {_reason(row, cfg)}\n"
@@ -59,9 +63,9 @@ def exit_message(n: int, row: dict, cfg: CrudeOrbSettings) -> tuple[str, str]:
 
 def discord_fields(rows: list[dict], cfg: CrudeOrbSettings, summary: str, estimated: bool = False) -> list[tuple[str, str]]:
     """(heading, text) pairs: the evening, then details and journal entry of each trade, then the overall `summary`."""
-    first, units = rows[0], cfg.lots * cfg.barrels_per_lot
+    first, units = rows[0], rows[0]["lots"] * cfg.barrels_per_lot
     total = {k: sum(r[k] for r in rows) for k in ("points", "charges", "net_pnl")}
-    fields = [("Evening", f"{first['contract']}, {cfg.lots} lot ({units} barrels)\n"
+    fields = [("Evening", f"{first['contract']}, {lots_text(first['lots'], cfg)}\n"
                           f"Range: {inr(first['orb_low'])} to {inr(first['orb_high'])} ({inr(first['range'])} points)\n"
                           f"Trades: {len(rows)}, won {sum(r['net_pnl'] > 0 for r in rows)}\n"
                           f"Points: {inr(total['points'], sign=True)}\nCharges: {rs(total['charges'], 2)}\n**Net: {rs(total['net_pnl'], 2, sign=True)}**")]

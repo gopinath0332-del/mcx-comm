@@ -31,6 +31,7 @@ from src.orb_journal import discord_fields
 from src.orb_live import LiveTrader, unsettled
 from src.orb_day import (DONE, FEED_DEAD, FEED_UP, RUNNING, FeedLost, TradingDay, load_record, results, run_evening,
                            save_candles, save_record)
+from src.orb_options import OptionsPaper, option_report
 from src.orb_report import metrics, render_html
 from src.orb_session import crude_futures, day_times
 from src.orb_strategy import select_contract
@@ -75,6 +76,19 @@ def write_report(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now:
             f"Longest run: {m['win_run']} wins, {m['loss_run']} losses\n"
             f"Max drawdown: {rs(m['max_dd'])}\n\n"
             + "\n".join([part(f"{last['date']:%B}", month), *(part(name.capitalize(), t) for name, t in trades.groupby("direction"))]))
+
+
+def paper_capital(folder: str, cfg: CrudeOrbSettings, calendar: MCXCalendar, now: datetime) -> float:
+    trades, _, _ = results(folder, cfg, calendar, now)
+    return cfg.initial_capital + (0.0 if trades.empty else float(trades.loc[trades["date"] < now.date(), "net_pnl"].sum()))
+
+
+def options_text(folder: str, cfg: CrudeOrbSettings, day=None) -> str:
+    try:
+        return option_report(folder, os.path.join(ROOT, cfg.daily_report_dir), cfg, day)
+    except Exception:           # the futures evening is already saved and reported
+        logger.warning("Options report failed", exc_info=True)
+        return ""
 
 
 def authenticate(secrets, deadline: datetime, notify):
@@ -161,12 +175,20 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
         say(f"Real orders are ON: {contract['tradingsymbol']}, {cfg.lots} lot, MIS." if secrets.crude_live_order_placement
             else "Real orders are switched off. Only the trade that is still open will be managed.")
         live.check_start()
-    day = TradingDay(session, contract, cfg, folder, notify, clock())
+    # Live mode stays at cfg.lots; only paper trades are sized by ATR, from the starting capital plus earlier results.
+    day = TradingDay(session, contract, cfg, folder, notify, clock(), None if live else paper_capital(folder, cfg, calendar, now))
     if not day.restarted:
         notify(f"Watching {contract['tradingsymbol']} tonight. Square-off at {times.square_off:%H:%M}.")
+    # Not in live mode: Kite's limit on quote requests is shared, and real orders need them first.
+    options = None
+    if not live:
+        try:
+            options = OptionsPaper(kite, day.day, cfg, folder, clock, day.record)
+        except Exception:       # a damaged record: leave the file alone and trade the futures rules without it
+            logger.error("No options paper test tonight", exc_info=True)
     ticker, feed = open_feed(secrets, contract["instrument_token"])
     try:
-        run_evening(day, kite, feed, clock, live)
+        run_evening(day, kite, feed, clock, live, options)
     finally:
         ticker.close()
     if live:
@@ -180,10 +202,16 @@ def run(cfg: CrudeOrbSettings, folder: str, secrets, notify, say=None, live_fold
     if day.record["status"] == DONE:
         rows = day.save_journal(estimated=live is not None)
         summary = write_report(folder, cfg, calendar, clock())
+        if options:
+            options.add_futures(rows)
         if rows and report:
             report(f"📒 Trades, {day.day:%d %b %Y}{' (estimated fills)' if live else ''}", discord_fields(rows, cfg, summary, live is not None))
         else:
             notify(summary)
+        if options and options.rows and report:             # also when the future had 0 lots
+            text = options_text(folder, cfg, day.day)
+            if text:            # its own message: Discord limits the size of one
+                report(f"🧪 Same trades with options, {day.day:%d %b %Y} (paper)", [("At-the-money option, bought at the asks, sold at the bids", text)])
 
 
 def main() -> None:
@@ -196,6 +224,9 @@ def main() -> None:
     folder = os.path.join(ROOT, cfg.record_dir)
     if args.report:
         print(write_report(folder, cfg, MCXCalendar(), clock()))
+        text = options_text(folder, cfg)
+        if text:
+            print("\nOptions paper test\n" + text)
         return
 
     from config.settings import get_settings

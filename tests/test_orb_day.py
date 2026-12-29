@@ -244,6 +244,6 @@ def test_run_stops_cleanly_without_a_session_or_token(tmp_path, monkeypatch, now
 
 def test_no_order_code():
     root = Path(script.ROOT)
-    for name in ("src/orb_day.py", "src/orb_session.py", "scripts/trade_crude_orb.py"):
+    for name in ("src/orb_day.py", "src/orb_session.py", "src/orb_options.py", "scripts/trade_crude_orb.py"):
         text = (root / name).read_text().lower()
         assert not any(w in text for w in ("place_order", "modify_order", "place_gtt", "order_manager", "ordermanager"))

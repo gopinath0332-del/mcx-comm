@@ -32,6 +32,13 @@ The Kite access token comes from `nifty-strike-engine` through `NSE_ENV_PATH`. I
 
 Run the download before each contract expires. Kite drops minute data at expiry.
 
+The same signals with bought options (results in section 18 of the strategy document):
+
+```bash
+./venv/bin/python scripts/fetch_crude_options.py       # read-only, nearest option expiry; run before each one (15 January 2027 next)
+./venv/bin/python scripts/backtest_crude_options.py    # offline, covers the January 2027 options, writes reports/crude_options/trades.csv
+```
+
 ### On TradingView
 
 [tradingview/crude_oil_mini_orb.pine](tradingview/crude_oil_mini_orb.pine) has the same rules for a longer history. Paste it into the Pine Editor on a 5-minute chart of `MCX:CRUDEOILM1!`. To check it, open the January 2027 contract instead and test 20 October to 24 December 2026. The Python engine on the same 5-minute candles gives 69 trades, -147 points and -₹6,378 with the target, and 68 trades, +609 points and +₹1,249 with break-even at 8 points (both at the script's 0.044% cost per side).
@@ -41,6 +48,10 @@ Run the download before each contract expires. Kite drops minute data at expiry.
 `crude-orb.timer` starts `scripts/trade_crude_orb.py` at 16:50 on weekdays. It follows live prices, sends Discord messages, and stops after square-off.
 
 After square-off it saves the evening's trades in `data/crude_orb/journal/<date>.json`, with the fields that MyTradeJournal's trade form saves, and sends one detailed Discord message: the evening's totals, then the details and journal entry of each trade, then the overall figures since the first evening. An evening without trades gets the short summary. Nothing is sent to MyTradeJournal's database.
+
+**Paper lots:** at 18:00 the run sets the evening's lots from the ATR (14 candles of 1 hour): `risk_pct` (1%) of the capital divided by the ATR in rupees, half the ATR for options, rounded down. Futures and options each start with `initial_capital` (₹1,00,000) and add their own earlier results. The lots are stored with the evening, so later changes of settings do not alter past results. With 0 futures lots there is no futures paper trade that evening. Live orders ignore all this and use `lots` (1).
+
+**Options paper test:** in paper mode the run also buys the at-the-money Crude Oil Mini option on paper at every signal (call for a long, put for a short) and sells it when the futures trade ends. It uses the real order book at that moment for all its lots, stored in `data/crude_orb/options/<date>.json`. After an evening with trades a second Discord message compares it with the future per lot, and `reports/crude_orb_daily/option_trades.csv` has every trade. It never changes the futures result, and it is off in live mode.
 
 ```bash
 ./deploy/setup_pi.sh                                   # first installation, from /home/pi/mcx-comm
@@ -82,6 +93,7 @@ Switching the flag off during a trade blocks new entries only. The open trade is
 | `src/orb_session.py` | Day times, opening range, trade table |
 | `src/orb_day.py` | One evening on live prices, and restart recovery |
 | `src/orb_journal.py` | Journal entries and the end-of-day Discord message |
+| `src/orb_options.py` | Options paper test beside the evening run, reads quotes only |
 | `src/orb_live.py` | Real orders, the only file with order code |
 | `src/orb_report.py` | Metrics and HTML report |
 | `data/crude_orb/` | Recorded prices, day records and journal entries (not in git) |

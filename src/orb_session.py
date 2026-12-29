@@ -41,6 +41,22 @@ def opening_range(df: pd.DataFrame, times: DayTimes, cfg: CrudeOrbSettings) -> t
     return float(rng["high"].max()), float(rng["low"].min())
 
 
+def hourly_atr(df: pd.DataFrame, until: datetime, period: int) -> float | None:
+    """ATR of the traded 1-hour candles finished by `until`, None if there are too few."""
+    c = df[df["date"] + timedelta(hours=1) <= until]
+    if len(c) < period:
+        return None
+    before = c["close"].shift()
+    true_range = pd.concat([c["high"] - c["low"], (c["high"] - before).abs(), (c["low"] - before).abs()], axis=1).max(axis=1)
+    return float(true_range.ewm(alpha=1 / period, adjust=False).mean().iloc[-1])
+
+
+def risk_lots(capital: float, points: float, cost_per_lot: float, max_cost_pct: float, cfg: CrudeOrbSettings) -> int:
+    """Lots that lose risk_pct of the capital on a move of `points`, within max_cost_pct of it as margin or premium. Can be 0."""
+    by_risk = capital * cfg.risk_pct / 100 / (points * cfg.barrels_per_lot)
+    return max(int(min(by_risk, capital * max_cost_pct / 100 / cost_per_lot)), 0)
+
+
 def order_params(cfg: CrudeOrbSettings, slippage: float, **changes) -> OrbParams:
     return OrbParams(cfg.tick_size, cfg.risk_reward, slippage, cfg.max_entries_per_day, profit_exit=cfg.profit_exit, trail_start_r=cfg.trail_start_r,
                      trail_distance_r=cfg.trail_distance_r, breakeven_points=cfg.breakeven_points, **changes)
@@ -92,9 +108,10 @@ def run_day(session: Session, df: pd.DataFrame | None, cfg: CrudeOrbSettings, sl
 
 
 def trade_rows(found: list[Trade], base: dict, rng: tuple[float, float], session: Session, cfg: CrudeOrbSettings, rates: list[dict]) -> list[dict]:
-    """Table rows for one day. `base` holds date, contract, front_month and session."""
+    """Table rows for one day. `base` holds date, contract, front_month, session and, unless it is cfg.lots, lots."""
     high, low = rng
-    units = cfg.lots * cfg.barrels_per_lot
+    base = {"lots": cfg.lots, **base}
+    units = base["lots"] * cfg.barrels_per_lot
     rows = []
     for n, t in enumerate(found, 1):
         buy, sell = (t.entry_fill, t.exit_fill) if t.side > 0 else (t.exit_fill, t.entry_fill)
